@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Qwanji</string>
+    <string name="title_activity_main">Qwanji</string>
+    <string name="package_name">com.tohru.qwanji</string>
+    <string name="custom_url_scheme">com.tohru.qwanji</string>
+</resources>

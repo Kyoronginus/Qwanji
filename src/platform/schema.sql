@@ -1,0 +1,63 @@
+PRAGMA foreign_keys = ON;
+
+CREATE TABLE kanji (
+  char         TEXT PRIMARY KEY,
+  grade        INTEGER NOT NULL,
+  stroke_count INTEGER NOT NULL,
+  freq         INTEGER,
+  on_yomi      TEXT NOT NULL DEFAULT '',
+  kun_yomi     TEXT NOT NULL DEFAULT ''
+);
+
+CREATE TABLE problems (
+  id              TEXT PRIMARY KEY,
+  word            TEXT NOT NULL,
+  reading         TEXT NOT NULL,
+  sentence_before TEXT NOT NULL,
+  sentence_target TEXT NOT NULL,
+  sentence_after  TEXT NOT NULL,
+  grade           INTEGER NOT NULL,
+  source          TEXT NOT NULL DEFAULT 'tatoeba'
+);
+
+CREATE TABLE problem_kanjis (
+  problem_id TEXT NOT NULL REFERENCES problems(id) ON DELETE CASCADE,
+  position   INTEGER NOT NULL,
+  char       TEXT NOT NULL REFERENCES kanji(char),
+  PRIMARY KEY (problem_id, position)
+);
+
+CREATE TABLE kanji_cards (
+  char           TEXT PRIMARY KEY REFERENCES kanji(char),
+  due            INTEGER NOT NULL,
+  stability      REAL NOT NULL DEFAULT 0,
+  difficulty     REAL NOT NULL DEFAULT 0,
+  elapsed_days   INTEGER NOT NULL DEFAULT 0,
+  scheduled_days INTEGER NOT NULL DEFAULT 0,
+  reps           INTEGER NOT NULL DEFAULT 0,
+  lapses         INTEGER NOT NULL DEFAULT 0,
+  state          INTEGER NOT NULL DEFAULT 0 CHECK (state IN (0, 1, 2, 3)),
+  last_review    INTEGER,
+  updated_at     INTEGER NOT NULL
+);
+
+CREATE TABLE review_logs (
+  id          TEXT PRIMARY KEY,
+  char        TEXT NOT NULL REFERENCES kanji(char),
+  problem_id  TEXT NOT NULL REFERENCES problems(id),
+  reviewed_at INTEGER NOT NULL,
+  score       REAL NOT NULL,
+  passed      INTEGER NOT NULL CHECK (passed IN (0, 1)),
+  overridden  INTEGER NOT NULL DEFAULT 0 CHECK (overridden IN (0, 1)),
+  rating      INTEGER NOT NULL CHECK (rating IN (1, 2, 3, 4))
+);
+
+CREATE TABLE settings (
+  key   TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
+
+CREATE INDEX idx_kanji_grade ON kanji(grade);
+CREATE INDEX idx_problem_kanjis_char ON problem_kanjis(char);
+CREATE INDEX idx_kanji_cards_due ON kanji_cards(due);
+CREATE INDEX idx_review_logs_char_time ON review_logs(char, reviewed_at);
