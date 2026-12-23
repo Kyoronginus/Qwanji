@@ -1,5 +1,11 @@
 export type Point = [number, number];
 
+export interface InkPoint {
+    x: number;
+    y: number;
+    t: number; // ミリ秒タイムスタンプ（ML Kit 用）
+}
+
 export interface KanjiMeta {
     char: string;
     grade: number;

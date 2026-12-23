@@ -1,17 +1,13 @@
 import { useCallback, useEffect, useRef } from "react";
 import type React from "react";
 import styles from "./KanjiCanvas.module.css";
-import type { Point } from "../core/types";
-
-interface RawPoint {
-    x: number;
-    y: number;
-}
+import type { InkPoint, Point } from "../core/types";
 
 interface KanjiCanvasProps {
   size?: number;
   penOnly?: boolean;
   onStrokesChange?: (strokes: Point[][]) => void;
+  onInkChange?: (inkStrokes: InkPoint[][]) => void;
 }
 
 const LINE_WIDTH = 6;
@@ -20,7 +16,7 @@ function clamp(value: number, min: number, max: number): number {
     return Math.max(min, Math.min(max, value));
 }
 
-function toNormalizedStrokes(rawStrokes: RawPoint[][], size: number): Point[][] {
+function toNormalizedStrokes(rawStrokes: InkPoint[][], size: number): Point[][] {
   return rawStrokes.map((stroke) =>
     stroke.map((pt) => [
       Math.round(clamp((pt.x / size) * 100, 0, 100)),
@@ -43,7 +39,7 @@ function drawGrid(ctx: CanvasRenderingContext2D, size: number) {
   ctx.restore();
 }
 
-function drawStroke(ctx: CanvasRenderingContext2D, stroke: RawPoint[]) {
+function drawStroke(ctx: CanvasRenderingContext2D, stroke: InkPoint[]) {
   if (stroke.length === 0) return;
 
   ctx.save();
@@ -80,11 +76,12 @@ export function KanjiCanvas({
   size = 280,
   penOnly = false,
   onStrokesChange,
+  onInkChange,
 }: KanjiCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   // 描画中の高頻度データ（60〜120Hz）は useState ではなく useRef で持つ
-  const strokesRef = useRef<RawPoint[][]>([]);
-  const currentStrokeRef = useRef<RawPoint[] | null>(null);
+  const strokesRef = useRef<InkPoint[][]>([]);
+  const currentStrokeRef = useRef<InkPoint[] | null>(null);
   const activePointerIdRef = useRef<number | null>(null);
 
   const redraw = useCallback(() => {
@@ -121,10 +118,12 @@ export function KanjiCanvas({
   const getLocalPoint = (
     clientX: number,
     clientY: number,
-    rect: DOMRect
-  ): RawPoint => ({
+    rect: DOMRect,
+    timeStamp: number
+  ): InkPoint => ({
     x: clientX - rect.left,
     y: clientY - rect.top,
+    t: Math.round(timeStamp),
   });
 
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
@@ -141,7 +140,9 @@ export function KanjiCanvas({
     activePointerIdRef.current = e.pointerId;
 
     const rect = canvas.getBoundingClientRect();
-    currentStrokeRef.current = [getLocalPoint(e.clientX, e.clientY, rect)];
+    currentStrokeRef.current = [
+      getLocalPoint(e.clientX, e.clientY, rect, e.timeStamp),
+    ];
     redraw();
   };
 
@@ -156,7 +157,9 @@ export function KanjiCanvas({
     // 高速なペン移動で間引かれた中間座標も回収する（対応ブラウザ）
     const events = e.nativeEvent.getCoalescedEvents?.() ?? [e.nativeEvent];
     for (const ev of events) {
-      currentStrokeRef.current.push(getLocalPoint(ev.clientX, ev.clientY, rect));
+      currentStrokeRef.current.push(
+        getLocalPoint(ev.clientX, ev.clientY, rect, ev.timeStamp)
+      );
     }
     redraw();
   };
@@ -172,6 +175,7 @@ export function KanjiCanvas({
     if (currentStrokeRef.current && currentStrokeRef.current.length > 0) {
       strokesRef.current = [...strokesRef.current, currentStrokeRef.current];
       onStrokesChange?.(toNormalizedStrokes(strokesRef.current, size));
+      onInkChange?.(strokesRef.current);
     }
     currentStrokeRef.current = null;
     activePointerIdRef.current = null;
@@ -182,6 +186,7 @@ export function KanjiCanvas({
     if (strokesRef.current.length === 0) return;
     strokesRef.current = strokesRef.current.slice(0, -1);
     onStrokesChange?.(toNormalizedStrokes(strokesRef.current, size));
+    onInkChange?.(strokesRef.current);
     redraw();
   };
 
@@ -189,6 +194,7 @@ export function KanjiCanvas({
     strokesRef.current = [];
     currentStrokeRef.current = null;
     onStrokesChange?.([]);
+    onInkChange?.([]);
     redraw();
   };
 

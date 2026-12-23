@@ -2,7 +2,21 @@ import { useEffect, useState } from "react";
 import { KanjiCanvas } from "./components/KanjiCanvas";
 import { matchKanji } from "./core/matcher";
 import type { MatchResult } from "./core/matcher";
-import type { KanjiStrokes, Point } from "./core/types";
+import type { InkPoint, KanjiStrokes, Point } from "./core/types";
+import {
+  ensureJapaneseModel,
+  isMlKitAvailable,
+  recognizeWithMlKit,
+} from "./platform/recognizer";
+import type { RecognizeCandidate } from "./platform/recognizer";
+
+const CANVAS_SIZE = 300;
+
+interface MlKitCheckResult {
+  candidates: RecognizeCandidate[];
+  rank: number; // 1始まり、候補外は -1
+  passed: boolean;
+}
 
 function formatReason(result: MatchResult): string {
   switch (result.reason) {
@@ -22,8 +36,32 @@ export default function App() {
   const [chars, setChars] = useState<string[]>([]);
   const [selectedChar, setSelectedChar] = useState<string>("");
   const [strokes, setStrokes] = useState<Point[][]>([]);
-  const [result, setResult] = useState<MatchResult | null>(null);
+  const [inkStrokes, setInkStrokes] = useState<InkPoint[][]>([]);
+  const [matcherResult, setMatcherResult] = useState<MatchResult | null>(null);
+  const [mlKitResult, setMlKitResult] = useState<MlKitCheckResult | null>(null);
+  const [mlKitStatus, setMlKitStatus] = useState<string>(
+    isMlKitAvailable() ? "ML Kit モデル準備中..." : "Web環境（matcher.ts のみ有効）"
+  );
+  const [mlKitReady, setMlKitReady] = useState(false);
+  const [mlKitError, setMlKitError] = useState<string | null>(null);
   const [penOnly, setPenOnly] = useState(false);
+
+  const loadMlKitModel = () => {
+    if (!isMlKitAvailable()) return;
+    setMlKitStatus("ML Kit 日本語モデル確認・ダウンロード中...");
+    setMlKitError(null);
+    ensureJapaneseModel()
+      .then(() => {
+        setMlKitReady(true);
+        setMlKitStatus("ML Kit 準備完了（オフライン認識可）");
+      })
+      .catch((err: unknown) => {
+        const msg = err instanceof Error ? err.message : String(err);
+        setMlKitReady(false);
+        setMlKitStatus("ML Kit 準備失敗");
+        setMlKitError(msg);
+      });
+  };
 
   useEffect(() => {
     fetch("/data/strokes/sample.json")
@@ -34,18 +72,51 @@ export default function App() {
         setChars(list);
         if (list.length > 0) setSelectedChar(list[0]);
       });
+
+    loadMlKitModel();
   }, []);
 
   const handleSelectChar = (char: string) => {
     setSelectedChar(char);
     setStrokes([]);
-    setResult(null);
+    setInkStrokes([]);
+    setMatcherResult(null);
+    setMlKitResult(null);
+    setMlKitError(null);
   };
 
-  const handleCheck = () => {
+  const handleCheck = async () => {
     const target = dict[selectedChar];
-    if (!target) return;
-    setResult(matchKanji(strokes, target.strokes));
+    if (target) {
+      setMatcherResult(matchKanji(strokes, target.strokes));
+    }
+
+    if (isMlKitAvailable() && mlKitReady) {
+      if (inkStrokes.length === 0) {
+        setMlKitResult({ candidates: [], rank: -1, passed: false });
+        return;
+      }
+      try {
+        setMlKitError(null);
+        const candidates = await recognizeWithMlKit(
+          inkStrokes,
+          CANVAS_SIZE,
+          CANVAS_SIZE
+        );
+        const topList = candidates.slice(0, 5);
+        const idx = topList.findIndex((c) => c.text === selectedChar);
+        const rank = idx === -1 ? -1 : idx + 1;
+        // 検証用に Top-1 一致を合格基準にしつつ、順位と Top-5 候補をすべて表示する
+        setMlKitResult({
+          candidates: topList,
+          rank,
+          passed: rank === 1,
+        });
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : String(err);
+        setMlKitError(msg);
+      }
+    }
   };
 
   return (
@@ -54,11 +125,44 @@ export default function App() {
         display: "flex",
         flexDirection: "column",
         alignItems: "center",
-        gap: "16px",
-        padding: "24px",
+        gap: "14px",
+        padding: "20px",
       }}
     >
       <h1 style={{ margin: 0, fontSize: "20px" }}>Qwanji - 判定検証</h1>
+
+      <div style={{ fontSize: "12px", color: "var(--color-muted)", textAlign: "center" }}>
+        {mlKitStatus}
+        {isMlKitAvailable() && !mlKitReady && mlKitError && (
+          <button
+            type="button"
+            onPointerDown={(e) => {
+              e.preventDefault();
+              loadMlKitModel();
+            }}
+            onClick={(e) => {
+              if (e.detail === 0) loadMlKitModel();
+            }}
+            style={{
+              marginLeft: "8px",
+              padding: "4px 8px",
+              fontSize: "12px",
+              borderRadius: "6px",
+              border: "1px solid var(--color-border)",
+              background: "var(--color-surface)",
+              cursor: "pointer",
+            }}
+          >
+            再試行
+          </button>
+        )}
+      </div>
+
+      {mlKitError && (
+        <div style={{ fontSize: "12px", color: "#dc2626", maxWidth: "320px", wordBreak: "break-word" }}>
+          ML Kit エラー: {mlKitError}
+        </div>
+      )}
 
       <div style={{ display: "flex", flexWrap: "wrap", gap: "6px", justifyContent: "center" }}>
         {chars.map((c) => (
@@ -98,25 +202,26 @@ export default function App() {
         ペン専用モード
       </label>
 
-      {/* key に selectedChar を渡すことで、漢字切替時にキャンバス内部の ref も綺麗に初期化される */}
       <KanjiCanvas
         key={selectedChar}
-        size={300}
+        size={CANVAS_SIZE}
         penOnly={penOnly}
         onStrokesChange={(next) => {
           setStrokes(next);
-          setResult(null);
+          setMatcherResult(null);
+          setMlKitResult(null);
         }}
+        onInkChange={setInkStrokes}
       />
 
       <button
         type="button"
         onPointerDown={(e) => {
           e.preventDefault();
-          handleCheck();
+          void handleCheck();
         }}
         onClick={(e) => {
-          if (e.detail === 0) handleCheck();
+          if (e.detail === 0) void handleCheck();
         }}
         style={{
           minHeight: "48px",
@@ -132,7 +237,7 @@ export default function App() {
         判定する
       </button>
 
-      {result && (
+      {(mlKitResult || matcherResult) && (
         <div
           style={{
             padding: "12px 16px",
@@ -140,22 +245,58 @@ export default function App() {
             background: "var(--color-surface)",
             border: "1px solid var(--color-border)",
             textAlign: "center",
+            minWidth: "280px",
           }}
         >
-          <div style={{ fontSize: "18px", fontWeight: 700 }}>
-            {result.passed ? "⭕ 正解" : "❌ 不正解"}（スコア: {result.score}）
-          </div>
-          {result.reason && (
-            <div style={{ fontSize: "14px", color: "#dc2626", marginTop: "4px" }}>
-              {formatReason(result)}
+          {mlKitResult && (
+            <div style={{ marginBottom: matcherResult ? "10px" : 0 }}>
+              <div style={{ fontSize: "18px", fontWeight: 700 }}>
+                ML Kit:{" "}
+                {mlKitResult.passed
+                  ? "⭕ 正解（1位一致）"
+                  : mlKitResult.rank > 1
+                    ? `△ 候補${mlKitResult.rank}位`
+                    : "❌ 不一致"}
+              </div>
+              <div style={{ fontSize: "14px", marginTop: "4px" }}>
+                認識候補:{" "}
+                {mlKitResult.candidates.length > 0
+                  ? mlKitResult.candidates
+                      .map((c, i) => `${i + 1}:${c.text}`)
+                      .join(" / ")
+                  : "なし"}
+              </div>
             </div>
           )}
-          {result.reason !== "stroke_count_mismatch" && result.reason !== "empty" && (
-            <div style={{ fontSize: "12px", color: "var(--color-muted)", marginTop: "4px" }}>
-              平均距離: {result.avgDistance} / 最大画距離: {result.maxStrokeDistance}
+
+          {matcherResult && (
+            <div
+              style={{
+                borderTop: mlKitResult ? "1px solid var(--color-grid)" : "none",
+                paddingTop: mlKitResult ? "8px" : 0,
+              }}
+            >
+              <div style={{ fontSize: mlKitResult ? "13px" : "18px", fontWeight: 700 }}>
+                ハンガリー法: {matcherResult.passed ? "⭕ 正解" : "❌ 不正解"}（スコア:{" "}
+                {matcherResult.score}）
+              </div>
+              {matcherResult.reason && (
+                <div style={{ fontSize: "12px", color: "#dc2626", marginTop: "2px" }}>
+                  {formatReason(matcherResult)}
+                </div>
+              )}
+              {matcherResult.reason !== "stroke_count_mismatch" &&
+                matcherResult.reason !== "empty" && (
+                  <div style={{ fontSize: "12px", color: "var(--color-muted)", marginTop: "2px" }}>
+                    平均距離: {matcherResult.avgDistance} / 最大画距離:{" "}
+                    {matcherResult.maxStrokeDistance}
+                  </div>
+                )}
             </div>
           )}
-          {!result.passed && (
+
+          {((mlKitResult && !mlKitResult.passed) ||
+            (!mlKitResult && matcherResult && !matcherResult.passed)) && (
             <div style={{ fontSize: "56px", marginTop: "8px", lineHeight: 1.1 }}>
               {selectedChar}
             </div>
