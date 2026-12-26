@@ -1,6 +1,6 @@
 export type Point = [number, number];
 
-export interface InkPoint {
+    export interface InkPoint {
     x: number;
     y: number;
     t: number; // ミリ秒タイムスタンプ（ML Kit 用）
@@ -42,6 +42,7 @@ export interface KanjiCard {
     difficulty: number;
     elapsedDays: number;
     scheduledDays: number;
+    learningStep: number;
     reps: number;
     lapses: number;
     state: CardState;

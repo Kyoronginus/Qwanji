@@ -43,6 +43,7 @@ export async function openMemoryDatabase(): Promise<Database> {
     const SQL = await initSqlJs();
     const db = new SQL.Database();
     db.run(schemaSql);
+    runMigrations(db);
     return db;
 }
 
@@ -53,5 +54,14 @@ export async function openPersistentDatabase(): Promise<Database> {
     const saved = await loadSavedBytes();
     const db = saved ? new SQL.Database(saved) : new SQL.Database();
     db.run(schemaSql);
+    runMigrations(db);
     return db;
+}
+
+function runMigrations(db: Database): void {
+    const res = db.exec(`PRAGMA table_info(kanji_cards)`);
+    const cols = res[0]?.values.map((rows) => String(rows[1])) ?? [];
+    if (!cols.includes("learning_step")) {
+        db.run(`ALTER TABLE kanji_cards ADD COLUMN learning_step INTEGER NOT NULL DEFAULT 0`);
+    }
 }

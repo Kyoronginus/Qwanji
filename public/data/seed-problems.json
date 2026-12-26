@@ -1,0 +1,95 @@
+{
+  "kanji": [
+    { "char": "大", "grade": 1, "strokeCount": 3, "onYomi": ["ダイ", "タイ"], "kunYomi": ["おお.きい"] },
+    { "char": "犬", "grade": 1, "strokeCount": 4, "onYomi": ["ケン"], "kunYomi": ["いぬ"] },
+    { "char": "日", "grade": 1, "strokeCount": 4, "onYomi": ["ニチ", "ジツ"], "kunYomi": ["ひ", "か"] },
+    { "char": "目", "grade": 1, "strokeCount": 5, "onYomi": ["モク"], "kunYomi": ["め"] },
+    { "char": "正", "grade": 1, "strokeCount": 5, "onYomi": ["セイ", "ショウ"], "kunYomi": ["ただ.しい"] },
+    { "char": "愛", "grade": 4, "strokeCount": 13, "onYomi": ["アイ"], "kunYomi": [] },
+    { "char": "案", "grade": 4, "strokeCount": 10, "onYomi": ["アン"], "kunYomi": [] },
+    { "char": "未", "grade": 4, "strokeCount": 5, "onYomi": ["ミ"], "kunYomi": ["いま.だ"] },
+    { "char": "末", "grade": 4, "strokeCount": 5, "onYomi": ["マツ", "バツ"], "kunYomi": ["すえ"] },
+    { "char": "修", "grade": 5, "strokeCount": 10, "onYomi": ["シュウ"], "kunYomi": ["おさ.める"] },
+    { "char": "確", "grade": 5, "strokeCount": 15, "onYomi": ["カク"], "kunYomi": ["たし.か"] },
+    { "char": "認", "grade": 6, "strokeCount": 14, "onYomi": ["ニン"], "kunYomi": ["みと.める"] }
+  ],
+  "problems": [
+    {
+      "id": "seed_修正_01",
+      "word": "修正",
+      "reading": "しゅうせい",
+      "targetKanjis": ["修", "正"],
+      "sentenceBefore": "明日の会議までに、設計書の",
+      "sentenceTarget": "修正",
+      "sentenceAfter": "をお願いします。",
+      "grade": 5,
+      "source": "custom"
+    },
+    {
+      "id": "seed_確認_01",
+      "word": "確認",
+      "reading": "かくにん",
+      "targetKanjis": ["確", "認"],
+      "sentenceBefore": "送信する前に、内容の",
+      "sentenceTarget": "確認",
+      "sentenceAfter": "をしてください。",
+      "grade": 6,
+      "source": "custom"
+    },
+    {
+      "id": "seed_未確認_01",
+      "word": "未確認",
+      "reading": "みかくにん",
+      "targetKanjis": ["未", "確", "認"],
+      "sentenceBefore": "その件についてはまだ",
+      "sentenceTarget": "未確認",
+      "sentenceAfter": "のままです。",
+      "grade": 6,
+      "source": "custom"
+    },
+    {
+      "id": "seed_愛犬_01",
+      "word": "愛犬",
+      "reading": "あいけん",
+      "targetKanjis": ["愛", "犬"],
+      "sentenceBefore": "毎朝、公園で",
+      "sentenceTarget": "愛犬",
+      "sentenceAfter": "と散歩するのが日課だ。",
+      "grade": 4,
+      "source": "custom"
+    },
+    {
+      "id": "seed_末日_01",
+      "word": "末日",
+      "reading": "まつじつ",
+      "targetKanjis": ["末", "日"],
+      "sentenceBefore": "今月の",
+      "sentenceTarget": "末日",
+      "sentenceAfter": "までに申請書を提出する。",
+      "grade": 4,
+      "source": "custom"
+    },
+    {
+      "id": "seed_大目_01",
+      "word": "大目",
+      "reading": "おおめ",
+      "targetKanjis": ["大", "目"],
+      "sentenceBefore": "今回だけはミスを",
+      "sentenceTarget": "大目",
+      "sentenceAfter": "に見ることにしよう。",
+      "grade": 1,
+      "source": "custom"
+    },
+    {
+      "id": "seed_案_01",
+      "word": "案",
+      "reading": "あん",
+      "targetKanjis": ["案"],
+      "sentenceBefore": "新しい",
+      "sentenceTarget": "案",
+      "sentenceAfter": "を会議で発表した。",
+      "grade": 4,
+      "source": "custom"
+    }
+  ]
+}

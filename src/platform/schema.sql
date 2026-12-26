@@ -1,6 +1,6 @@
 PRAGMA foreign_keys = ON;
 
-CREATE TABLE kanji (
+CREATE TABLE IF NOT EXISTS kanji(
   char         TEXT PRIMARY KEY,
   grade        INTEGER NOT NULL,
   stroke_count INTEGER NOT NULL,
@@ -9,7 +9,7 @@ CREATE TABLE kanji (
   kun_yomi     TEXT NOT NULL DEFAULT ''
 );
 
-CREATE TABLE problems (
+CREATE TABLE IF NOT EXISTS problems(
   id              TEXT PRIMARY KEY,
   word            TEXT NOT NULL,
   reading         TEXT NOT NULL,
@@ -20,20 +20,21 @@ CREATE TABLE problems (
   source          TEXT NOT NULL DEFAULT 'tatoeba'
 );
 
-CREATE TABLE problem_kanjis (
+CREATE TABLE IF NOT EXISTS problem_kanjis(
   problem_id TEXT NOT NULL REFERENCES problems(id) ON DELETE CASCADE,
   position   INTEGER NOT NULL,
   char       TEXT NOT NULL REFERENCES kanji(char),
   PRIMARY KEY (problem_id, position)
 );
 
-CREATE TABLE kanji_cards (
+CREATE TABLE IF NOT EXISTS kanji_cards(
   char           TEXT PRIMARY KEY REFERENCES kanji(char),
   due            INTEGER NOT NULL,
   stability      REAL NOT NULL DEFAULT 0,
   difficulty     REAL NOT NULL DEFAULT 0,
   elapsed_days   INTEGER NOT NULL DEFAULT 0,
   scheduled_days INTEGER NOT NULL DEFAULT 0,
+  learning_step  INTEGER NOT NULL DEFAULT 0,
   reps           INTEGER NOT NULL DEFAULT 0,
   lapses         INTEGER NOT NULL DEFAULT 0,
   state          INTEGER NOT NULL DEFAULT 0 CHECK (state IN (0, 1, 2, 3)),
@@ -41,7 +42,7 @@ CREATE TABLE kanji_cards (
   updated_at     INTEGER NOT NULL
 );
 
-CREATE TABLE review_logs (
+CREATE TABLE IF NOT EXISTS review_logs(
   id          TEXT PRIMARY KEY,
   char        TEXT NOT NULL REFERENCES kanji(char),
   problem_id  TEXT NOT NULL REFERENCES problems(id),
@@ -52,12 +53,12 @@ CREATE TABLE review_logs (
   rating      INTEGER NOT NULL CHECK (rating IN (1, 2, 3, 4))
 );
 
-CREATE TABLE settings (
+CREATE TABLE  IF NOT EXISTS settings(
   key   TEXT PRIMARY KEY,
   value TEXT NOT NULL
 );
 
-CREATE INDEX idx_kanji_grade ON kanji(grade);
-CREATE INDEX idx_problem_kanjis_char ON problem_kanjis(char);
-CREATE INDEX idx_kanji_cards_due ON kanji_cards(due);
-CREATE INDEX idx_review_logs_char_time ON review_logs(char, reviewed_at);
+CREATE INDEX IF NOT EXISTS idx_kanji_grade ON kanji(grade);
+CREATE INDEX IF NOT EXISTS idx_problem_kanjis_char ON problem_kanjis(char);
+CREATE INDEX IF NOT EXISTS idx_kanji_cards_due ON kanji_cards(due);
+CREATE INDEX IF NOT EXISTS idx_review_logs_char_time ON review_logs(char, reviewed_at);
