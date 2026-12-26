@@ -116,7 +116,7 @@ export class SqliteStudyRepository {
                 `INSERT INTO kanji_cards (
            char, due, stability, difficulty, elapsed_days, scheduled_days, learning_step,
            reps, lapses, state, last_review, updated_at
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(char) DO UPDATE SET
            due = excluded.due,
            stability = excluded.stability,

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { matchKanji } from "./matcher";
-import type { Point } from "./types";
+import { matchKanji } from "../matcher";
+import type { Point } from "../types";
 
 // 簡易的な「十」の2画
 const crossRef: Point[][] = [

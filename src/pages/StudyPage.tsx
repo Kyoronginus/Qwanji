@@ -7,6 +7,7 @@ import { judgeKanji } from "../platform/judge";
 import type { JudgeResult } from "../platform/judge";
 import type { SqliteStudyRepository } from "../platform/repository";
 import { saveDbBytes } from "../platform/sqlite";
+import { decideRating, scheduleKanjiReview } from "../core/srs";
 
 const CANVAS_SIZE = 220;
 
@@ -16,6 +17,7 @@ interface StudyPageProps {
   problems: Problem[];
   refDict: Record<string, KanjiStrokes>;
   mlKitReady: boolean;
+  onSessionComplete: () => void;
 }
 
 export function StudyPage({
@@ -24,6 +26,7 @@ export function StudyPage({
   problems,
   refDict,
   mlKitReady,
+  onSessionComplete,
 }: StudyPageProps) {
   const [index, setIndex] = useState(0);
   const [penOnly, setPenOnly] = useState(false);
@@ -60,42 +63,32 @@ export function StudyPage({
     if (!results) return;
     const now = Date.now();
 
-    // 1文字単位で SQLite に保存（Step 5 でここを ts-fsrs に差し替える）
-    results.forEach((res, pos) => {
+    for (let pos = 0; pos < results.length; pos++) {
+      const res = results[pos];
       const overridden = Boolean(overriddenSet[pos]);
       const finalPassed = res.passed || overridden;
+      const rating = decideRating(finalPassed, res.score, overridden);
       const prevCard = repo.getCard(res.char);
+      const nextCard = await scheduleKanjiReview(res.char, prevCard, rating, now);
 
-      repo.saveReview(
-        {
-          char: res.char,
-          // 仮の次回期限：正解なら1日後、不正解なら1分後
-          due: now + (finalPassed ? 86_400_000 : 60_000),
-          stability: prevCard?.stability ?? 1,
-          difficulty: prevCard?.difficulty ?? 5,
-          elapsedDays: 0,
-          scheduledDays: finalPassed ? 1 : 0,
-          reps: (prevCard?.reps ?? 0) + 1,
-          lapses: (prevCard?.lapses ?? 0) + (finalPassed ? 0 : 1),
-          state: finalPassed ? 2 : 1,
-          lastReview: now,
-          updatedAt: now,
-        },
-        {
-          id: crypto.randomUUID(),
-          char: res.char,
-          problemId: problem.id,
-          reviewedAt: now,
-          score: res.score,
-          passed: finalPassed,
-          overridden,
-          rating: finalPassed ? 3 : 1,
-        }
-      );
-    });
+      repo.saveReview(nextCard, {
+        id: crypto.randomUUID(),
+        char: res.char,
+        problemId: problem.id,
+        reviewedAt: now,
+        score: res.score,
+        passed: finalPassed,
+        overridden,
+        rating,
+      });
+    }
 
     await saveDbBytes(db);
     setTotalLogs(repo.countReviewLogs());
+    if (index + 1 >= problems.length) {
+        onSessionComplete();
+        return
+    }
     setIndex((i) => i + 1);
     setStrokesMap({});
     setInkMap({});
