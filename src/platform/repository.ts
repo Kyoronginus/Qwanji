@@ -266,8 +266,8 @@ export class SqliteStudyRepository {
        JOIN problem_kanjis pk ON pk.problem_id = p.id
        LEFT JOIN kanji_cards c ON c.char = pk.char
        WHERE p.grade IN (${placeholders}) AND c.char IS NULL
-       GROUP BY p.id
-       ORDER BY p.grade ASC, p.id ASC
+       GROUP BY p.word
+       ORDER BY p.grade ASC, RANDOM()
        LIMIT ?`,
             [...grades, limit]
         );
@@ -292,7 +292,8 @@ export class SqliteStudyRepository {
         const rows = this.queryAll(
             `SELECT id, word, reading, sentence_before, sentence_target, sentence_after, grade, source 
             FROM problems
-            ORDER BY grade ASC, id ASC
+            GROUP BY word
+            ORDER BY grade ASC, RANDOM()
             LIMIT ?`,
             [limit]
         );
@@ -312,5 +313,59 @@ export class SqliteStudyRepository {
             };
         });
     }
+
+    getSetting(key: string): string | null {
+        const rows = this.queryAll(`SELECT value FROM settings WHERE key = ?`, [key]);
+        return rows.length === 0 ? null : String(rows[0].value);
+    }
+
+    setSetting(key: string, value: string): void {
+        this.db.run(
+            `INSERT INTO settings (key, value) VALUES (?, ?) 
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+            [key, value]
+        );
+    }
+    bulkLoadMaster(kanjiList: KanjiMeta[], problems: Problem[], version: string): void {
+        this.runInTransaction(() => {
+            for (const k of kanjiList) {
+                this.upsertKanji(k);
+            }
+            for (const p of problems) {
+                this.db.run(
+                    `INSERT INTO problems (
+             id, word, reading, sentence_before, sentence_target, sentence_after, grade, source
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT(id) DO UPDATE SET
+             word = excluded.word,
+             reading = excluded.reading,
+             sentence_before = excluded.sentence_before,
+             sentence_target = excluded.sentence_target,
+             sentence_after = excluded.sentence_after,
+             grade = excluded.grade,
+             source = excluded.source`,
+                    [
+                        p.id,
+                        p.word,
+                        p.reading,
+                        p.sentenceBefore,
+                        p.sentenceTarget,
+                        p.sentenceAfter,
+                        p.grade,
+                        p.source,
+                    ]
+                );
+                this.db.run(`DELETE FROM problem_kanjis WHERE problem_id = ?`, [p.id]);
+                p.targetKanjis.forEach((char, position) => {
+                    this.db.run(
+                        `INSERT INTO problem_kanjis (problem_id, position, char) VALUES (?, ?, ?)`,
+                        [p.id, position, char]
+                    );
+                });
+            }
+            this.setSetting("master_version", version);
+        });
+    }
+
 }
 

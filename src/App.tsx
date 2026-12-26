@@ -7,11 +7,6 @@ import { SqliteStudyRepository } from "./platform/repository";
 import { openPersistentDatabase, saveDbBytes } from "./platform/sqlite";
 import { buildSessionQueue } from "./core/session";
 
-interface SeedPayload {
-  kanji: KanjiMeta[];
-  problems: Problem[];
-}
-
 interface AppState {
   db: Database;
   repo: SqliteStudyRepository;
@@ -19,7 +14,8 @@ interface AppState {
   refDict: Record<string, KanjiStrokes>;
 }
 
-const TARGET_GRADES = [1, 4, 5, 6, 8];
+const MASTER_VERSION = "joyo-v1";
+const TARGET_GRADES = [4, 5, 6, 8];
 
 export default function App() {
   const [app, setApp] = useState<AppState | null>(null);
@@ -42,18 +38,21 @@ export default function App() {
     let cancelled = false;
 
     async function bootstrap() {
-      const [db, seedRes, strokesRes] = await Promise.all([
+      const [db, strokesRes] = await Promise.all([
         openPersistentDatabase(),
-        fetch("/data/seed-problems.json"),
-        fetch("/data/strokes/sample.json"),
+        fetch("/data/strokes/joyo.json"),
       ]);
-      const seed = (await seedRes.json()) as SeedPayload;
       const refDict = (await strokesRes.json()) as Record<string, KanjiStrokes>;
       const repo = new SqliteStudyRepository(db);
 
-      if (repo.countProblems() === 0) {
-        for (const k of seed.kanji) repo.upsertKanji(k);
-        for (const p of seed.problems) repo.upsertProblem(p);
+      if (repo.getSetting("master_version") !== MASTER_VERSION) {
+        const [kanjiRes, problemsRes] = await Promise.all([
+          fetch("/data/kanji-meta.json"),
+          fetch("/data/problems.json"),
+        ]);
+        const kanjiList = (await kanjiRes.json()) as KanjiMeta[];
+        const problemList = (await problemsRes.json()) as Problem[];
+        repo.bulkLoadMaster(kanjiList, problemList, MASTER_VERSION);
         await saveDbBytes(db);
       }
 

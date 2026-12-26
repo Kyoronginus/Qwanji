@@ -110,4 +110,48 @@ describe("SqliteStudyRepository", () => {
       )
     ).toThrow();
   });
+
+  it("bulkLoadMaster で一括投入と master_version の記録ができる", async () => {
+    const db = await openMemoryDatabase();
+    const repo = new SqliteStudyRepository(db);
+
+    repo.bulkLoadMaster(
+      [
+        { char: "修", grade: 5, strokeCount: 10, onYomi: ["シュウ"], kunYomi: [] },
+        { char: "正", grade: 1, strokeCount: 5, onYomi: ["セイ"], kunYomi: [] },
+      ],
+      [
+        {
+          id: "tatoeba_修正_1",
+          word: "修正",
+          reading: "しゅうせい",
+          targetKanjis: ["修", "正"],
+          sentenceBefore: "設計書を",
+          sentenceTarget: "修正",
+          sentenceAfter: "する。",
+          grade: 5,
+          source: "tatoeba",
+        },
+        {
+          id: "tatoeba_修正_2",
+          word: "修正",
+          reading: "しゅうせい",
+          targetKanjis: ["修", "正"],
+          sentenceBefore: "計画の",
+          sentenceTarget: "修正",
+          sentenceAfter: "が必要だ。",
+          grade: 5,
+          source: "tatoeba",
+        },
+      ],
+      "joyo-v1"
+    );
+
+    expect(repo.getSetting("master_version")).toBe("joyo-v1");
+    expect(repo.countProblems()).toBe(2);
+    // GROUP BY p.word により同じ熟語は1件にまとまる
+    const newProblems = repo.findNewProblems([5], 10);
+    expect(newProblems).toHaveLength(1);
+    expect(newProblems[0].word).toBe("修正");
+  });
 });
