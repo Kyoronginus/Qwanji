@@ -6,6 +6,7 @@ import type { InkPoint, Point } from "../core/types";
 interface KanjiCanvasProps {
   size?: number;
   penOnly?: boolean;
+  guideChar?: string;
   onStrokesChange?: (strokes: Point[][]) => void;
   onInkChange?: (inkStrokes: InkPoint[][]) => void;
 }
@@ -72,9 +73,20 @@ function drawStroke(ctx: CanvasRenderingContext2D, stroke: InkPoint[]) {
   ctx.restore();
 }
 
+function drawGuideChar(ctx: CanvasRenderingContext2D, size: number, char: string) {
+  ctx.save();
+  ctx.fillStyle = "rgba(28, 25, 23, 0.11)";
+  ctx.font = `${Math.round(size * 0.72)}px "Klee One", "Hiragino Mincho ProN", "Yu Mincho", serif`;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(char, size / 2, size / 2 + size * 0.03);
+  ctx.restore();
+}
+
 export function KanjiCanvas({
   size = 280,
   penOnly = false,
+  guideChar,
   onStrokesChange,
   onInkChange,
 }: KanjiCanvasProps) {
@@ -92,6 +104,9 @@ export function KanjiCanvas({
 
     ctx.clearRect(0, 0, size, size);
     drawGrid(ctx, size);
+    if (guideChar) {
+      drawGuideChar(ctx, size, guideChar);
+    }
 
     for (const stroke of strokesRef.current) {
       drawStroke(ctx, stroke);
@@ -99,7 +114,7 @@ export function KanjiCanvas({
     if (currentStrokeRef.current) {
       drawStroke(ctx, currentStrokeRef.current);
     }
-  }, [size]);
+  }, [size, guideChar]);
 
   // Retina / 高DPI端末（Mac・POCO Pad・iPad）で線がぼやけないように実解像度を合わせる
   useEffect(() => {

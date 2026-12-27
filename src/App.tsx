@@ -1,38 +1,35 @@
 import { useEffect, useState } from "react";
 import type { Database } from "sql.js";
-import type { KanjiMeta, KanjiStrokes, Problem } from "./core/types";
+import { buildSessionQueue } from "./core/session";
+import type { AppSettings, KanjiMeta, KanjiStrokes, Problem } from "./core/types";
+import { HomePage } from "./pages/HomePage";
+import { SettingsPage } from "./pages/SettingsPage";
 import { StudyPage } from "./pages/StudyPage";
+import type { BackupPayload } from "./platform/backup";
 import { ensureJapaneseModel, isMlKitAvailable } from "./platform/recognizer";
 import { SqliteStudyRepository } from "./platform/repository";
 import { openPersistentDatabase, saveDbBytes } from "./platform/sqlite";
-import { buildSessionQueue } from "./core/session";
 
-interface AppState {
+type View = "home" | "study" | "settings";
+
+interface AppCore {
   db: Database;
   repo: SqliteStudyRepository;
-  problems: Problem[];
   refDict: Record<string, KanjiStrokes>;
 }
 
 const MASTER_VERSION = "joyo-v1";
-const TARGET_GRADES = [4, 5, 6, 8];
 
 export default function App() {
-  const [app, setApp] = useState<AppState | null>(null);
+  const [core, setCore] = useState<AppCore | null>(null);
+  const [settings, setSettings] = useState<AppSettings | null>(null);
+  const [view, setView] = useState<View>("home");
+  const [activeProblems, setActiveProblems] = useState<Problem[]>([]);
+  const [modeLabel, setModeLabel] = useState("今日のセッション");
   const [sessionId, setSessionId] = useState(0);
-  const [sessionDone, setSessionDone] = useState(false);
+  const [snapshotAt, setSnapshotAt] = useState(() => Date.now());
   const [mlKitReady, setMlKitReady] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  const loadQueue = (repo: SqliteStudyRepository) => {
-    const now = Date.now();
-    return buildSessionQueue({
-      dueProblems: repo.findDueProblems(now, 15),
-      newProblems: repo.findNewProblems(TARGET_GRADES, 5),
-      maxTotal: 15,
-      maxNew: 5,
-    });
-  };
 
   useEffect(() => {
     let cancelled = false;
@@ -56,10 +53,11 @@ export default function App() {
         await saveDbBytes(db);
       }
 
-      const problems = loadQueue(repo);
+      const loadedSettings = repo.loadSettings();
       if (!cancelled) {
-        setApp({ db, repo, problems, refDict });
-        setSessionDone(problems.length === 0);
+        setCore({ db, repo, refDict });
+        setSettings(loadedSettings);
+        setSnapshotAt(Date.now());
       }
     }
 
@@ -84,104 +82,117 @@ export default function App() {
     };
   }, []);
 
-  const handleReloadQueue = () => {
-    if (!app) return;
-    const problems = loadQueue(app.repo);
-    setApp({ ...app, problems });
-    setSessionDone(problems.length === 0);
-    setSessionId((id) => id + 1);
-  };
-
-  const handleFreePractice = () => {
-    if (!app) return;
-    const problems = app.repo.getAllProblems();
-    setApp({ ...app, problems });
-    setSessionDone(problems.length === 0);
-    setSessionId((id) => id + 1);
-  };
-
   if (error) {
-    return <main style={{ padding: "24px", color: "#dc2626" }}>初期化エラー: {error}</main>;
-  }
-  if (!app) {
-    return <main style={{ padding: "24px" }}>DB・問題データを読み込み中...</main>;
-  }
-
-  if (sessionDone || app.problems.length === 0) {
     return (
-      <main
-        style={{
-          display: "flex",
-          flexDirection: "column",
-          alignItems: "center",
-          gap: "16px",
-          padding: "32px 20px",
-          textAlign: "center",
-        }}
-      >
-        <h1 style={{ margin: 0, fontSize: "22px" }}>セッション完了</h1>
-        <p style={{ margin: 0, color: "var(--color-muted)" }}>
-          現在期限が来ている復習・新規問題はありません（累計ログ: {app.repo.countReviewLogs()} 件）
-        </p>
-        <div style={{ display: "flex", gap: "12px", flexWrap: "wrap", justifyContent: "center" }}>
-          <button
-            type="button"
-            onPointerDown={(e) => {
-              e.preventDefault();
-              handleReloadQueue();
-            }}
-            onClick={(e) => {
-              if (e.detail === 0) handleReloadQueue();
-            }}
-            style={{
-              minHeight: "44px",
-              padding: "10px 20px",
-              fontSize: "15px",
-              borderRadius: "8px",
-              border: "none",
-              background: "var(--color-accent)",
-              color: "#fff",
-              cursor: "pointer",
-            }}
-          >
-            復習キューを再確認
-          </button>
-          <button
-            type="button"
-            onPointerDown={(e) => {
-              e.preventDefault();
-              handleFreePractice();
-            }}
-            onClick={(e) => {
-              if (e.detail === 0) handleFreePractice();
-            }}
-            style={{
-              minHeight: "44px",
-              padding: "10px 20px",
-              fontSize: "15px",
-              borderRadius: "8px",
-              border: "1px solid var(--color-border)",
-              background: "var(--color-surface)",
-              color: "var(--color-text)",
-              cursor: "pointer",
-            }}
-          >
-            全問題からフリー練習
-          </button>
-        </div>
+      <main style={{ padding: "24px", color: "var(--color-danger)" }}>
+        初期化エラー: {error}
       </main>
     );
   }
+  if (!core || !settings) {
+    return <main style={{ padding: "24px" }}>DB・問題データを読み込み中...</main>;
+  }
+
+  const getDailyQueue = (currentSettings: AppSettings, now: number) =>
+    buildSessionQueue({
+      dueProblems: core.repo.findDueProblems(now, 15),
+      newProblems: core.repo.findNewProblems(
+        currentSettings.targetGrades,
+        currentSettings.dailyNewLimit
+      ),
+      maxTotal: 15,
+      maxNew: currentSettings.dailyNewLimit,
+    });
+
+  const handleStartSession = () => {
+    const queue = getDailyQueue(settings, Date.now());
+    if (queue.length === 0) return;
+    setActiveProblems(queue);
+    setModeLabel("今日のセッション");
+    setSessionId((id) => id + 1);
+    setView("study");
+  };
+
+  const handleStartFreePractice = () => {
+    const problems = core.repo.getRandomProblems(settings.targetGrades, 10);
+    if (problems.length === 0) return;
+    setActiveProblems(problems);
+    setModeLabel("フリー練習");
+    setSessionId((id) => id + 1);
+    setView("study");
+  };
+
+  const handleReturnHome = () => {
+    setSnapshotAt(Date.now());
+    setView("home");
+  };
+
+  const handleUpdateSettings = async (next: AppSettings) => {
+    core.repo.saveSettings(next);
+    await saveDbBytes(core.db);
+    setSettings(next);
+    setSnapshotAt(Date.now());
+  };
+
+  const handleImportBackup = async (payload: BackupPayload) => {
+    const res = core.repo.importBackup(payload);
+    await saveDbBytes(core.db);
+    setSettings(core.repo.loadSettings());
+    setSnapshotAt(Date.now());
+    return res;
+  };
+
+  const handleResetHistory = async () => {
+    core.repo.resetLearningHistory();
+    await saveDbBytes(core.db);
+    setSnapshotAt(Date.now());
+  };
+
+  if (view === "study" && activeProblems.length > 0) {
+    return (
+      <StudyPage
+        key={sessionId}
+        db={core.db}
+        repo={core.repo}
+        problems={activeProblems}
+        refDict={core.refDict}
+        mlKitReady={mlKitReady}
+        settings={settings}
+        modeLabel={modeLabel}
+        onBackHome={handleReturnHome}
+        onSessionComplete={handleReturnHome}
+      />
+    );
+  }
+
+  if (view === "settings") {
+    return (
+      <SettingsPage
+        settings={settings}
+        onUpdateSettings={handleUpdateSettings}
+        onExportBackup={() => core.repo.exportBackup()}
+        onImportBackup={handleImportBackup}
+        onResetHistory={handleResetHistory}
+        onBack={handleReturnHome}
+      />
+    );
+  }
+
+  const summary = core.repo.getDashboardSummary(snapshotAt, settings.targetGrades);
+  const cards = core.repo.listCards(100);
+  const queuedCount = getDailyQueue(settings, snapshotAt).length;
 
   return (
-    <StudyPage
-      key={sessionId}
-      db={app.db}
-      repo={app.repo}
-      problems={app.problems}
-      refDict={app.refDict}
+    <HomePage
+      now={snapshotAt}
+      summary={summary}
+      cards={cards}
+      settings={settings}
+      queuedCount={queuedCount}
       mlKitReady={mlKitReady}
-      onSessionComplete={() => setSessionDone(true)}
+      onStartSession={handleStartSession}
+      onStartFreePractice={handleStartFreePractice}
+      onOpenSettings={() => setView("settings")}
     />
   );
 }

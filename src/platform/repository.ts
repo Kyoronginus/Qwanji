@@ -1,11 +1,30 @@
 import type { Database, SqlValue } from "sql.js";
 import type {
+    AppSettings,
     CardState,
     KanjiCard,
     KanjiMeta,
     Problem,
     ReviewLog,
+    ReviewRating,
 } from "../core/types";
+import type { BackupPayload } from "./backup";
+
+export const DEFAULT_SETTINGS: AppSettings = {
+    targetGrades: [4, 5, 6, 8],
+    dailyNewLimit: 5,
+    penOnlyMode: false,
+    showGuide: false,
+};
+
+export interface DashboardSummary {
+    dueCardsCount: number;
+    learnedCardsCount: number;
+    totalKanjiInTarget: number;
+    totalProblems: number;
+    todayReviews: number;
+    totalReviews: number;
+}
 
 export interface CharStats {
     char: string;
@@ -364,6 +383,233 @@ export class SqliteStudyRepository {
                 });
             }
             this.setSetting("master_version", version);
+        });
+    }
+
+    loadSettings(): AppSettings {
+        const raw = this.getSetting("app_settings");
+        if (!raw) return { ...DEFAULT_SETTINGS };
+        try {
+            const parsed = JSON.parse(raw) as Partial<AppSettings>;
+            return {
+                targetGrades:
+                    Array.isArray(parsed.targetGrades) && parsed.targetGrades.length > 0
+                        ? parsed.targetGrades
+                        : [...DEFAULT_SETTINGS.targetGrades],
+                dailyNewLimit:
+                    typeof parsed.dailyNewLimit === "number" && parsed.dailyNewLimit >= 1
+                        ? parsed.dailyNewLimit
+                        : DEFAULT_SETTINGS.dailyNewLimit,
+                penOnlyMode:
+                    typeof parsed.penOnlyMode === "boolean"
+                        ? parsed.penOnlyMode
+                        : DEFAULT_SETTINGS.penOnlyMode,
+                showGuide:
+                    typeof parsed.showGuide === "boolean"
+                        ? parsed.showGuide
+                        : DEFAULT_SETTINGS.showGuide,
+            };
+        } catch {
+            return { ...DEFAULT_SETTINGS };
+        }
+    }
+
+    saveSettings(settings: AppSettings): void {
+        this.setSetting("app_settings", JSON.stringify(settings));
+    }
+
+    getDashboardSummary(now: number, targetGrades: number[]): DashboardSummary {
+        const startOfDay = new Date(now);
+        startOfDay.setHours(0, 0, 0, 0);
+
+        const dueRows = this.queryAll(
+            `SELECT COUNT(*) AS cnt FROM kanji_cards WHERE due <= ?`,
+            [now]
+        );
+        const learnedRows = this.queryAll(`SELECT COUNT(*) AS cnt FROM kanji_cards`);
+        const todayRows = this.queryAll(
+            `SELECT COUNT(*) AS cnt FROM review_logs WHERE reviewed_at >= ?`,
+            [startOfDay.getTime()]
+        );
+
+        let totalKanjiInTarget = 0;
+        if (targetGrades.length > 0) {
+            const placeholders = targetGrades.map(() => "?").join(", ");
+            const kanjiRows = this.queryAll(
+                `SELECT COUNT(*) AS cnt FROM kanji WHERE grade IN (${placeholders})`,
+                targetGrades
+            );
+            totalKanjiInTarget = Number(kanjiRows[0]?.cnt ?? 0);
+        }
+
+        return {
+            dueCardsCount: Number(dueRows[0]?.cnt ?? 0),
+            learnedCardsCount: Number(learnedRows[0]?.cnt ?? 0),
+            totalKanjiInTarget,
+            totalProblems: this.countProblems(),
+            todayReviews: Number(todayRows[0]?.cnt ?? 0),
+            totalReviews: this.countReviewLogs(),
+        };
+    }
+
+    listCards(limit = 100): KanjiCard[] {
+        const rows = this.queryAll(
+            `SELECT * FROM kanji_cards ORDER BY due ASC LIMIT ?`,
+            [limit]
+        );
+        return rows.map((r) => ({
+            char: String(r.char),
+            due: Number(r.due),
+            stability: Number(r.stability),
+            difficulty: Number(r.difficulty),
+            elapsedDays: Number(r.elapsed_days),
+            scheduledDays: Number(r.scheduled_days),
+            learningStep: Number(r.learning_step),
+            reps: Number(r.reps),
+            lapses: Number(r.lapses),
+            state: Number(r.state) as CardState,
+            lastReview: r.last_review === null ? null : Number(r.last_review),
+            updatedAt: Number(r.updated_at),
+        }));
+    }
+
+    getRandomProblems(grades: number[], limit = 10): Problem[] {
+        if (grades.length === 0) return this.getAllProblems(limit);
+        const placeholders = grades.map(() => "?").join(", ");
+        const rows = this.queryAll(
+            `SELECT id, word, reading, sentence_before, sentence_target,
+                    sentence_after, grade, source
+             FROM problems
+             WHERE grade IN (${placeholders})
+             GROUP BY word
+             ORDER BY RANDOM()
+             LIMIT ?`,
+            [...grades, limit]
+        );
+        return rows.map((r) => {
+            const id = String(r.id);
+            return {
+                id,
+                word: String(r.word),
+                reading: String(r.reading),
+                targetKanjis: this.getProblemKanjis(id),
+                sentenceBefore: String(r.sentence_before),
+                sentenceTarget: String(r.sentence_target),
+                sentenceAfter: String(r.sentence_after),
+                grade: Number(r.grade),
+                source: String(r.source) as Problem["source"],
+            };
+        });
+    }
+
+    exportBackup(): BackupPayload {
+        const cards = this.listCards(100_000);
+        const logRows = this.queryAll(
+            `SELECT * FROM review_logs ORDER BY reviewed_at ASC`
+        );
+        const reviewLogs: ReviewLog[] = logRows.map((r) => ({
+            id: String(r.id),
+            char: String(r.char),
+            problemId: String(r.problem_id),
+            reviewedAt: Number(r.reviewed_at),
+            score: Number(r.score),
+            passed: Number(r.passed) === 1,
+            overridden: Number(r.overridden) === 1,
+            rating: Number(r.rating) as ReviewRating,
+        }));
+
+        return {
+            version: 1,
+            exportedAt: new Date().toISOString(),
+            settings: this.loadSettings(),
+            cards,
+            reviewLogs,
+        };
+    }
+
+    importBackup(payload: BackupPayload): { importedCards: number; importedLogs: number } {
+        let importedCards = 0;
+        let importedLogs = 0;
+
+        this.runInTransaction(() => {
+            if (payload.settings) {
+                this.saveSettings(payload.settings);
+            }
+
+            const existingKanji = new Set(
+                this.queryAll(`SELECT char FROM kanji`).map((r) => String(r.char))
+            );
+            const existingProblems = new Set(
+                this.queryAll(`SELECT id FROM problems`).map((r) => String(r.id))
+            );
+
+            for (const card of payload.cards) {
+                if (!existingKanji.has(card.char)) continue;
+                this.db.run(
+                    `INSERT INTO kanji_cards (
+                       char, due, stability, difficulty, elapsed_days, scheduled_days, learning_step,
+                       reps, lapses, state, last_review, updated_at
+                     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                     ON CONFLICT(char) DO UPDATE SET
+                       due = excluded.due,
+                       stability = excluded.stability,
+                       difficulty = excluded.difficulty,
+                       elapsed_days = excluded.elapsed_days,
+                       scheduled_days = excluded.scheduled_days,
+                       learning_step = excluded.learning_step,
+                       reps = excluded.reps,
+                       lapses = excluded.lapses,
+                       state = excluded.state,
+                       last_review = excluded.last_review,
+                       updated_at = excluded.updated_at`,
+                    [
+                        card.char,
+                        card.due,
+                        card.stability,
+                        card.difficulty,
+                        card.elapsedDays,
+                        card.scheduledDays,
+                        card.learningStep ?? 0,
+                        card.reps,
+                        card.lapses,
+                        card.state,
+                        card.lastReview ?? null,
+                        card.updatedAt,
+                    ]
+                );
+                importedCards++;
+            }
+
+            for (const log of payload.reviewLogs) {
+                if (!existingKanji.has(log.char) || !existingProblems.has(log.problemId)) {
+                    continue;
+                }
+                this.db.run(
+                    `INSERT OR IGNORE INTO review_logs (
+                       id, char, problem_id, reviewed_at, score, passed, overridden, rating
+                     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+                    [
+                        log.id,
+                        log.char,
+                        log.problemId,
+                        log.reviewedAt,
+                        log.score,
+                        log.passed ? 1 : 0,
+                        log.overridden ? 1 : 0,
+                        log.rating,
+                    ]
+                );
+                importedLogs++;
+            }
+        });
+
+        return { importedCards, importedLogs };
+    }
+
+    resetLearningHistory(): void {
+        this.runInTransaction(() => {
+            this.db.run(`DELETE FROM review_logs`);
+            this.db.run(`DELETE FROM kanji_cards`);
         });
     }
 

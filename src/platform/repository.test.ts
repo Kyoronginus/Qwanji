@@ -154,4 +154,81 @@ describe("SqliteStudyRepository", () => {
     expect(newProblems).toHaveLength(1);
     expect(newProblems[0].word).toBe("修正");
   });
+
+  it("設定保存・バックアップのエクスポート／インポート・履歴リセットができる", async () => {
+    const db = await openMemoryDatabase();
+    const repo = new SqliteStudyRepository(db);
+
+    repo.bulkLoadMaster(
+      [{ char: "修", grade: 5, strokeCount: 10, onYomi: ["シュウ"], kunYomi: [] }],
+      [
+        {
+          id: "p_修_1",
+          word: "修",
+          reading: "しゅう",
+          targetKanjis: ["修"],
+          sentenceBefore: "",
+          sentenceTarget: "修",
+          sentenceAfter: "",
+          grade: 5,
+          source: "custom",
+        },
+      ],
+      "v1"
+    );
+
+    repo.saveSettings({
+      targetGrades: [4, 5],
+      dailyNewLimit: 10,
+      penOnlyMode: true,
+      showGuide: true,
+    });
+    expect(repo.loadSettings()).toEqual({
+      targetGrades: [4, 5],
+      dailyNewLimit: 10,
+      penOnlyMode: true,
+      showGuide: true,
+    });
+
+    const now = 1_700_000_000_000;
+    repo.saveReview(
+      {
+        char: "修",
+        due: now + 60_000,
+        stability: 1.5,
+        difficulty: 4.5,
+        elapsedDays: 0,
+        scheduledDays: 0,
+        learningStep: 1,
+        reps: 1,
+        lapses: 0,
+        state: 1,
+        lastReview: now,
+        updatedAt: now,
+      },
+      {
+        id: crypto.randomUUID(),
+        char: "修",
+        problemId: "p_修_1",
+        reviewedAt: now,
+        score: 95,
+        passed: true,
+        overridden: false,
+        rating: 3,
+      }
+    );
+
+    const backup = repo.exportBackup();
+    expect(backup.cards).toHaveLength(1);
+    expect(backup.reviewLogs).toHaveLength(1);
+
+    repo.resetLearningHistory();
+    expect(repo.listCards()).toHaveLength(0);
+    expect(repo.countReviewLogs()).toBe(0);
+
+    const restored = repo.importBackup(backup);
+    expect(restored).toEqual({ importedCards: 1, importedLogs: 1 });
+    expect(repo.listCards()).toHaveLength(1);
+    expect(repo.countReviewLogs()).toBe(1);
+  });
 });
