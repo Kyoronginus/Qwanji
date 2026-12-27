@@ -2,17 +2,20 @@ import type { Database, SqlValue } from "sql.js";
 import type {
     AppSettings,
     CardState,
+    GradeProgress,
     KanjiCard,
     KanjiMeta,
     Problem,
     ReviewLog,
     ReviewRating,
 } from "../core/types";
+import type { StampLogEntry } from "../core/stamps";
 import type { BackupPayload } from "./backup";
 
 export const DEFAULT_SETTINGS: AppSettings = {
     targetGrades: [4, 5, 6, 8],
     dailyNewLimit: 5,
+    dailyGoal: 20,
     penOnlyMode: false,
     showGuide: false,
 };
@@ -221,7 +224,7 @@ export class SqliteStudyRepository {
        JOIN problem_kanjis pk ON pk.char = c.char
        JOIN problems p ON p.id = pk.problem_id
        WHERE c.due <= ?
-       GROUP BY p.id
+       GROUP BY p.word
        ORDER BY MIN(c.due) ASC
        LIMIT ?`,
             [now, limit]
@@ -400,6 +403,10 @@ export class SqliteStudyRepository {
                     typeof parsed.dailyNewLimit === "number" && parsed.dailyNewLimit >= 1
                         ? parsed.dailyNewLimit
                         : DEFAULT_SETTINGS.dailyNewLimit,
+                dailyGoal:
+                    typeof parsed.dailyGoal === "number" && parsed.dailyGoal >= 5
+                        ? parsed.dailyGoal
+                        : DEFAULT_SETTINGS.dailyGoal,
                 penOnlyMode:
                     typeof parsed.penOnlyMode === "boolean"
                         ? parsed.penOnlyMode
@@ -485,6 +492,85 @@ export class SqliteStudyRepository {
              ORDER BY RANDOM()
              LIMIT ?`,
             [...grades, limit]
+        );
+        return rows.map((r) => {
+            const id = String(r.id);
+            return {
+                id,
+                word: String(r.word),
+                reading: String(r.reading),
+                targetKanjis: this.getProblemKanjis(id),
+                sentenceBefore: String(r.sentence_before),
+                sentenceTarget: String(r.sentence_target),
+                sentenceAfter: String(r.sentence_after),
+                grade: Number(r.grade),
+                source: String(r.source) as Problem["source"],
+            };
+        });
+    }
+
+    listStampLogs(sinceMs: number): StampLogEntry[] {
+        const rows = this.queryAll(
+            `SELECT char, reviewed_at, passed
+             FROM review_logs
+             WHERE reviewed_at >= ?
+             ORDER BY reviewed_at ASC`,
+            [sinceMs]
+        );
+        return rows.map((r) => ({
+            char: String(r.char),
+            reviewedAt: Number(r.reviewed_at),
+            passed: Number(r.passed) === 1,
+        }));
+    }
+
+    getGradeProgress(grades: number[] = [4, 5, 6, 8]): GradeProgress[] {
+        if (grades.length === 0) return [];
+        const placeholders = grades.map(() => "?").join(", ");
+        const rows = this.queryAll(
+            `SELECT k.grade AS grade,
+                    COUNT(*) AS total,
+                    COUNT(c.char) AS learned
+             FROM kanji k
+             LEFT JOIN kanji_cards c ON c.char = k.char
+             WHERE k.grade IN (${placeholders})
+             GROUP BY k.grade
+             ORDER BY k.grade ASC`,
+            grades
+        );
+        const byGrade = new Map<number, GradeProgress>();
+        for (const r of rows) {
+            const grade = Number(r.grade);
+            byGrade.set(grade, {
+                grade,
+                learned: Number(r.learned ?? 0),
+                total: Number(r.total ?? 0),
+            });
+        }
+        return grades.map(
+            (grade) => byGrade.get(grade) ?? { grade, learned: 0, total: 0 }
+        );
+    }
+
+    countWeakKanji(): number {
+        const rows = this.queryAll(
+            `SELECT COUNT(*) AS cnt FROM kanji_cards WHERE lapses > 0`
+        );
+        return Number(rows[0]?.cnt ?? 0);
+    }
+
+    findWeakProblems(limit = 10): Problem[] {
+        const rows = this.queryAll(
+            `SELECT p.id, p.word, p.reading, p.sentence_before, p.sentence_target,
+                    p.sentence_after, p.grade, p.source
+             FROM kanji_cards c
+             JOIN problem_kanjis pk ON pk.char = c.char
+             JOIN problems p ON p.id = pk.problem_id
+             WHERE c.lapses > 0
+             GROUP BY p.word
+             ORDER BY MAX(c.lapses) DESC, RANDOM()
+             LIMIT ?`,
+            [limit]
         );
         return rows.map((r) => {
             const id = String(r.id);

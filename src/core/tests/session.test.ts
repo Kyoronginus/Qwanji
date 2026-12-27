@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildSessionQueue } from "../session";
+import { buildSessionQueue, planDailyDrill } from "../session";
 import type { Problem } from "../types";
 
 function makeProblem(id: string): Problem {
@@ -25,5 +25,26 @@ describe("buildSessionQueue", () => {
       maxNew: 2,
     });
     expect(queue.map((p) => p.id)).toEqual(["p1", "p2", "p3", "p4"]);
+  });
+});
+
+describe("planDailyDrill", () => {
+  it("復習優先で詰め、不足分を新出で自動補完して内訳を返す（復習0件でも枯渇しない）", () => {
+    const mixed = planDailyDrill({
+      dueProblems: [makeProblem("r1"), makeProblem("r2")],
+      newProblems: [makeProblem("n1"), makeProblem("n2"), makeProblem("n3"), makeProblem("n4")],
+      targetCount: 5,
+    });
+    expect(mixed.reviewCount).toBe(2);
+    expect(mixed.newCount).toBe(3);
+    expect(mixed.problems.map((p) => p.id)).toEqual(["r1", "r2", "n1", "n2", "n3"]);
+
+    const newOnly = planDailyDrill({
+      dueProblems: [],
+      newProblems: [makeProblem("n1"), makeProblem("n2"), makeProblem("n3")],
+      targetCount: 5,
+    });
+    expect(newOnly.reviewCount).toBe(0);
+    expect(newOnly.newCount).toBe(3);
   });
 });

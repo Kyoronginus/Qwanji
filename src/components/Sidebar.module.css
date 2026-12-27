@@ -1,0 +1,177 @@
+.sidebar {
+  width: 216px;
+  height: 100%;
+  background-color: var(--color-sidebar);
+  border-right: 1px solid var(--color-border);
+  padding: clamp(16px, 2.8dvh, 24px) 16px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  flex-shrink: 0;
+}
+
+.topGroup {
+  display: flex;
+  flex-direction: column;
+  gap: clamp(16px, 3dvh, 28px);
+}
+
+.brandButton {
+  background: transparent;
+  border: none;
+  padding: 4px 12px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  width: fit-content;
+}
+
+.wordmark {
+  height: 28px;
+  width: auto;
+  display: block;
+  object-fit: contain;
+}
+
+.nav {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.navItem {
+  height: 38px;
+  padding: 0 12px;
+  border-radius: 11px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--color-text-secondary);
+  font-size: 14px;
+  font-weight: 500;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.navItem:hover {
+  background-color: rgba(255, 255, 255, 0.55);
+  color: var(--color-text);
+}
+
+.navItemActive {
+  background-color: var(--color-surface);
+  border-color: var(--color-border);
+  color: var(--color-text);
+  font-family: var(--font-round);
+  font-weight: 700;
+  box-shadow: var(--shadow-xs);
+}
+
+.navItemActive:hover {
+  background-color: var(--color-surface);
+}
+
+.navLabelGroup {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.navIcon {
+  color: var(--color-muted);
+}
+
+.navItemActive .navIcon {
+  color: var(--color-text);
+}
+
+.navCount {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--color-muted);
+}
+
+.navCountUrgent {
+  color: var(--color-danger);
+}
+
+.gradeSection {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-top: 12px;
+  border-top: 1px solid var(--color-border);
+}
+
+.gradeRow {
+  height: 28px;
+  padding: 0 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.gradeName {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--color-text-secondary);
+}
+
+.gradeDot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.gradeStat {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+  color: var(--color-muted);
+}
+
+.dateFoot {
+  padding: 0 12px;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+  color: var(--color-muted);
+}
+
+@media (max-width: 860px) {
+  .sidebar {
+    width: 100%;
+    height: auto;
+    border-right: none;
+    border-bottom: 1px solid var(--color-border);
+    padding: 12px 16px;
+    flex-direction: row;
+    align-items: center;
+    gap: 16px;
+  }
+
+  .topGroup {
+    flex-direction: row;
+    align-items: center;
+    gap: 16px;
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .nav {
+    flex-direction: row;
+    gap: 4px;
+  }
+
+  .gradeSection,
+  .dateFoot {
+    display: none;
+  }
+}

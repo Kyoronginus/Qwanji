@@ -8,38 +8,62 @@
 .canvasBox {
   position: relative;
   background-color: var(--color-surface);
-  border: 2px solid var(--color-border);
-  border-radius: var(--radius-md);
+  border: 1.5px solid var(--color-border-strong);
+  border-radius: var(--radius-xl);
   overflow: hidden;
-  box-shadow: 0 2px 8px rgba(16, 24, 40, 0.06);
+  box-shadow: var(--shadow-sm);
+  transition: border-color 150ms ease;
+}
+
+.canvasCorrect {
+  border: 2px solid var(--color-success);
+}
+
+.canvasWrong {
+  border: 2px solid var(--color-danger);
 }
 
 .canvas {
   display: block;
-  /* キャンバス上のスクロール・ピンチズームを完全禁止（手書き必須） */
   touch-action: none;
   cursor: crosshair;
+}
+
+.canvasDisabled {
+  cursor: default;
 }
 
 .controls {
   display: flex;
   gap: 8px;
-  width: 100%;
   justify-content: center;
+  transition: opacity 150ms ease;
+}
+
+.controlsMuted {
+  opacity: 0.45;
 }
 
 .button {
-  min-height: 44px;
-  min-width: 88px;
-  padding: 8px 16px;
-  font-size: 14px;
+  min-height: 36px;
+  padding: 6px 12px;
+  font-size: 12px;
+  font-weight: 500;
   border: 1px solid var(--color-border);
-  border-radius: 8px;
-  background-color: var(--color-surface);
-  color: var(--color-text);
+  border-radius: 10px;
+  background-color: rgba(255, 255, 255, 0.85);
+  color: var(--color-text-secondary);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   cursor: pointer;
 }
 
-.button:active {
-  background-color: var(--color-grid);
+.button:hover:not(:disabled) {
+  background-color: var(--color-surface);
+  color: var(--color-text);
+}
+
+.button:disabled {
+  cursor: default;
 }

@@ -180,12 +180,14 @@ describe("SqliteStudyRepository", () => {
     repo.saveSettings({
       targetGrades: [4, 5],
       dailyNewLimit: 10,
+      dailyGoal: 20,
       penOnlyMode: true,
       showGuide: true,
     });
     expect(repo.loadSettings()).toEqual({
       targetGrades: [4, 5],
       dailyNewLimit: 10,
+      dailyGoal: 20,
       penOnlyMode: true,
       showGuide: true,
     });

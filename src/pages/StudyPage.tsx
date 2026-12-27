@@ -1,18 +1,31 @@
 import { useEffect, useState } from "react";
 import type { Database } from "sql.js";
+import { FUDEMARU } from "../assets/fudemaru";
+import {
+  IconArrowRight,
+  IconCheck,
+  IconClose,
+  IconEye,
+  IconPen,
+} from "../components/Icons";
 import { KanjiCanvas } from "../components/KanjiCanvas";
-import { ProblemView } from "../components/ProblemView";
 import { formatGradeLabel, formatRelativeDue } from "../core/format";
 import { decideRating, scheduleKanjiReview } from "../core/srs";
-import type { AppSettings, InkPoint, KanjiStrokes, Point, Problem } from "../core/types";
+import type {
+  AppSettings,
+  InkPoint,
+  KanjiStrokes,
+  Point,
+  Problem,
+  SessionItemResult,
+  SessionSummary,
+} from "../core/types";
 import { vibrateLight, vibrateSuccess } from "../platform/haptics";
 import { judgeKanji } from "../platform/judge";
 import type { JudgeResult } from "../platform/judge";
 import type { SqliteStudyRepository } from "../platform/repository";
 import { saveDbBytes } from "../platform/sqlite";
 import styles from "./StudyPage.module.css";
-
-const CANVAS_SIZE = 220;
 
 interface StudyPageProps {
   db: Database;
@@ -22,8 +35,26 @@ interface StudyPageProps {
   mlKitReady: boolean;
   settings: AppSettings;
   modeLabel: string;
+  requestedCount: number;
   onBackHome: () => void;
-  onSessionComplete: () => void;
+  onSessionComplete: (summary: SessionSummary) => void;
+}
+
+function useViewportSize() {
+  const [size, setSize] = useState(() => ({
+    w: window.innerWidth,
+    h: window.innerHeight,
+  }));
+
+  useEffect(() => {
+    const onResize = () => {
+      setSize({ w: window.innerWidth, h: window.innerHeight });
+    };
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
+
+  return size;
 }
 
 export function StudyPage({
@@ -34,9 +65,12 @@ export function StudyPage({
   mlKitReady,
   settings,
   modeLabel,
+  requestedCount,
   onBackHome,
   onSessionComplete,
 }: StudyPageProps) {
+  const viewport = useViewportSize();
+  const [startedAt] = useState(() => Date.now());
   const [index, setIndex] = useState(0);
   const [penOnly, setPenOnly] = useState(settings.penOnlyMode);
   const [showGuide, setShowGuide] = useState(settings.showGuide);
@@ -45,10 +79,44 @@ export function StudyPage({
   const [results, setResults] = useState<JudgeResult[] | null>(null);
   const [overriddenSet, setOverriddenSet] = useState<Record<number, boolean>>({});
   const [duePreviews, setDuePreviews] = useState<string[]>([]);
+  const [sessionItems, setSessionItems] = useState<SessionItemResult[]>([]);
+  const [isJudging, setIsJudging] = useState(false);
 
   const problem = problems[index];
+  const charCount = problem.targetKanjis.length;
+  const canvasGap = viewport.w < 720 ? 16 : 28;
 
-  // 判定結果や手動上書きが変わるたびに、FSRS が計算する次回復習予定をプレビュー表示
+  // デバイスの縦横比に合わせて1画面に収まるキャンバスサイズを算出（スクロール防止）
+  const maxByHeight = viewport.h - 356;
+  const maxByWidth = Math.floor(
+    (viewport.w - 64 - Math.max(0, charCount - 1) * canvasGap) / Math.max(1, charCount)
+  );
+  const canvasSize = Math.max(164, Math.min(292, maxByHeight, maxByWidth));
+  const stageWidth =
+    charCount === 1
+      ? Math.max(460, canvasSize)
+      : charCount * canvasSize + (charCount - 1) * canvasGap;
+
+  const isReviewProblem = problem.targetKanjis.some(
+    (ch) => repo.getCard(ch) !== null
+  );
+
+  const finalResults = results
+    ? results.map((res, pos) => ({
+        res,
+        overridden: Boolean(overriddenSet[pos]),
+        finalPassed: res.passed || Boolean(overriddenSet[pos]),
+      }))
+    : null;
+
+  const allPassed = finalResults
+    ? finalResults.every((item) => item.finalPassed)
+    : false;
+  const failedChars = finalResults
+    ? finalResults.filter((item) => !item.finalPassed).map((item) => item.res.char)
+    : [];
+
+  // 判定結果・手動上書きが変わるたびに次回復習間隔をプレビュー計算
   useEffect(() => {
     if (!results) return;
     let cancelled = false;
@@ -72,25 +140,32 @@ export function StudyPage({
     };
   }, [results, overriddenSet, repo]);
 
-  const handleCheckAll = async () => {
-    const judged = await Promise.all(
-      problem.targetKanjis.map((char, pos) =>
-        judgeKanji({
-          expectedChar: char,
-          strokes: strokesMap[pos] ?? [],
-          inkStrokes: inkMap[pos] ?? [],
-          canvasSize: CANVAS_SIZE,
-          refDict,
-          mlKitReady,
-        })
-      )
-    );
-    setResults(judged);
-    setOverriddenSet({});
-    if (judged.every((r) => r.passed)) {
-      vibrateSuccess();
-    } else {
-      vibrateLight();
+  // 未記入のまま押した場合もそのまま「未記入（不正解）」として判定・答え合わせへ進む
+  const handleJudge = async () => {
+    if (isJudging) return;
+    setIsJudging(true);
+    try {
+      const judged = await Promise.all(
+        problem.targetKanjis.map((char, pos) =>
+          judgeKanji({
+            expectedChar: char,
+            strokes: strokesMap[pos] ?? [],
+            inkStrokes: inkMap[pos] ?? [],
+            canvasSize,
+            refDict,
+            mlKitReady,
+          })
+        )
+      );
+      setResults(judged);
+      setOverriddenSet({});
+      if (judged.every((r) => r.passed)) {
+        vibrateSuccess();
+      } else {
+        vibrateLight();
+      }
+    } finally {
+      setIsJudging(false);
     }
   };
 
@@ -102,6 +177,7 @@ export function StudyPage({
   const handleSaveAndNext = async () => {
     if (!results) return;
     const now = Date.now();
+    const addedItems: SessionItemResult[] = [];
 
     for (let pos = 0; pos < results.length; pos++) {
       const res = results[pos];
@@ -121,27 +197,60 @@ export function StudyPage({
         overridden,
         rating,
       });
+
+      addedItems.push({
+        char: res.char,
+        word: problem.word,
+        passed: finalPassed,
+        nextDueLabel: formatRelativeDue(nextCard.due, now),
+      });
     }
 
     await saveDbBytes(db);
+    const nextSessionItems = [...sessionItems, ...addedItems];
+
     if (index + 1 >= problems.length) {
-      onSessionComplete();
+      const passedChars = nextSessionItems.filter((it) => it.passed).length;
+      onSessionComplete({
+        modeLabel,
+        requestedCount,
+        problemCount: problems.length,
+        passedChars,
+        totalChars: nextSessionItems.length,
+        durationMs: now - startedAt,
+        items: nextSessionItems,
+      });
       return;
     }
+
+    setSessionItems(nextSessionItems);
     setIndex((i) => i + 1);
     setStrokesMap({});
     setInkMap({});
+    setShowGuide(settings.showGuide);
     setResults(null);
     setOverriddenSet({});
     setDuePreviews([]);
   };
 
+  const mascotSrc = !results
+    ? FUDEMARU.glasses
+    : allPassed
+      ? FUDEMARU.happy
+      : FUDEMARU.confused;
+
+  const progressPct = Math.round(
+    ((results ? index + 1 : index) / Math.max(1, problems.length)) * 100
+  );
+
   return (
-    <main className={styles.page}>
+    <div className={styles.page}>
+      {/* Top Progress Bar */}
       <header className={styles.topBar}>
         <button
           type="button"
-          className={styles.backButton}
+          className={styles.closeButton}
+          aria-label="ホームへ戻る"
           onPointerDown={(e) => {
             e.preventDefault();
             onBackHome();
@@ -150,122 +259,249 @@ export function StudyPage({
             if (e.detail === 0) onBackHome();
           }}
         >
-          ← ホーム
+          <IconClose size={20} />
         </button>
-        <div className={styles.progressMeta}>
-          <span className={styles.modeBadge}>{modeLabel}</span>
-          <span>{formatGradeLabel(problem.grade)}</span>
-          <span>
-            {index + 1} / {problems.length}
-          </span>
+
+        <div className={styles.progressTrack}>
+          <div className={styles.progressFill} style={{ width: `${progressPct}%` }} />
         </div>
+
+        <span className={styles.progressCount}>
+          {index + 1} / {problems.length}
+        </span>
       </header>
 
-      <ProblemView problem={problem} revealed={results !== null} />
+      {/* Center Stage */}
+      <main className={styles.center}>
+        <div
+          className={styles.stageColumn}
+          style={{ width: `min(${stageWidth}px, 100%)` }}
+        >
+          {/* Prompt Row */}
+          <div className={styles.promptRow}>
+            <img src={mascotSrc} alt="フデマル" className={styles.mascot} />
+            <section className={styles.promptCard} aria-label="問題文">
+              <div className={styles.promptMeta}>
+                {formatGradeLabel(problem.grade)} ・ {isReviewProblem ? "復習" : "新出"}
+              </div>
+              <div className={styles.promptSentence}>
+                <span>{problem.sentenceBefore}</span>
+                {!results ? (
+                  <span className={styles.readingHighlight}>{problem.reading}</span>
+                ) : (
+                  <span className={styles.revealedTarget}>
+                    {problem.targetKanjis.map((ch, pos) => {
+                      const ok = finalResults?.[pos]?.finalPassed ?? false;
+                      return (
+                        <span
+                          key={`${problem.id}-rev-${pos}`}
+                          className={ok ? styles.charPass : styles.charFail}
+                        >
+                          {ch}
+                        </span>
+                      );
+                    })}
+                  </span>
+                )}
+                <span>{problem.sentenceAfter}</span>
+              </div>
+            </section>
+          </div>
 
-      <div className={styles.toggles}>
-        <label className={styles.toggleLabel}>
-          <input
-            type="checkbox"
-            checked={penOnly}
-            onChange={(e) => setPenOnly(e.target.checked)}
-          />
-          ペン専用
-        </label>
-        <label className={styles.toggleLabel}>
-          <input
-            type="checkbox"
-            checked={showGuide}
-            onChange={(e) => setShowGuide(e.target.checked)}
-          />
-          薄いお手本ガイド
-        </label>
-      </div>
+          {/* Kanji Canvases (Always clearable/editable so user can practice right on the canvas after a mistake) */}
+          <div className={styles.canvasRow} style={{ gap: `${canvasGap}px` }}>
+            {problem.targetKanjis.map((char, pos) => {
+              const item = finalResults?.[pos];
+              const canvasStatus = !item
+                ? "idle"
+                : item.finalPassed
+                  ? "correct"
+                  : "wrong";
+              const strokeCountMeta = refDict[char]?.strokes.length;
 
-      <div className={styles.canvasRow}>
-        {problem.targetKanjis.map((char, pos) => {
-          const res = results?.[pos];
-          const overridden = Boolean(overriddenSet[pos]);
-          const finalPassed = res ? res.passed || overridden : null;
+              return (
+                <div key={`${problem.id}-${pos}`} className={styles.canvasSlot}>
+                  <KanjiCanvas
+                    size={canvasSize}
+                    penOnly={penOnly}
+                    guideChar={showGuide ? char : undefined}
+                    status={canvasStatus}
+                    onStrokesChange={(next) => {
+                      setStrokesMap((prev) => ({ ...prev, [pos]: next }));
+                    }}
+                    onInkChange={(next) => {
+                      setInkMap((prev) => ({ ...prev, [pos]: next }));
+                    }}
+                  />
 
-          return (
-            <div key={`${problem.id}-${pos}`} className={styles.slot}>
-              <KanjiCanvas
-                size={CANVAS_SIZE}
-                penOnly={penOnly}
-                guideChar={showGuide ? char : undefined}
-                onStrokesChange={(next) => {
-                  setStrokesMap((prev) => ({ ...prev, [pos]: next }));
-                }}
-                onInkChange={(next) => {
-                  setInkMap((prev) => ({ ...prev, [pos]: next }));
-                }}
-              />
-
-              {res && (
-                <div className={styles.resultBox}>
-                  <div className={finalPassed ? styles.resultPassed : styles.resultFailed}>
-                    {finalPassed ? "⭕ 正解" : "❌ 不正解"}
-                    {overridden ? "（手動）" : ""}
+                  <div className={styles.slotFeedback}>
+                    {item ? (
+                      item.finalPassed ? (
+                        <div className={styles.feedbackInline}>
+                          <span className={styles.duePill}>
+                            次回 {duePreviews[pos] ?? "計算中"}
+                            {item.overridden ? "（手動）" : ""}
+                          </span>
+                          {item.overridden && !item.res.passed && (
+                            <button
+                              type="button"
+                              className={styles.overrideLink}
+                              onPointerDown={(e) => {
+                                e.preventDefault();
+                                toggleOverride(pos);
+                              }}
+                              onClick={(e) => {
+                                if (e.detail === 0) toggleOverride(pos);
+                              }}
+                            >
+                              取消
+                            </button>
+                          )}
+                        </div>
+                      ) : (
+                        <div className={styles.feedbackInline}>
+                          <span className={styles.answerPill}>
+                            正答：{char}
+                            {strokeCountMeta ? `（${strokeCountMeta}画）` : ""}
+                          </span>
+                          <button
+                            type="button"
+                            className={styles.overrideLink}
+                            onPointerDown={(e) => {
+                              e.preventDefault();
+                              toggleOverride(pos);
+                            }}
+                            onClick={(e) => {
+                              if (e.detail === 0) toggleOverride(pos);
+                            }}
+                          >
+                            正解扱いにする
+                          </button>
+                        </div>
+                      )
+                    ) : (
+                      <span className={styles.feedbackSpacer} aria-hidden="true" />
+                    )}
                   </div>
-                  <div className={styles.detailText}>{res.detail}</div>
-                  {duePreviews[pos] && (
-                    <div className={styles.duePreview}>次回復習: {duePreviews[pos]}</div>
-                  )}
-                  {!res.passed && (
-                    <>
-                      <div className={styles.answerChar}>{char}</div>
-                      <button
-                        type="button"
-                        className={`${styles.overrideButton} ${overridden ? styles.overrideActive : ""}`}
-                        onPointerDown={(e) => {
-                          e.preventDefault();
-                          toggleOverride(pos);
-                        }}
-                        onClick={(e) => {
-                          if (e.detail === 0) toggleOverride(pos);
-                        }}
-                      >
-                        {overridden ? "手動正解を取消" : "正解扱いにする"}
-                      </button>
-                    </>
-                  )}
                 </div>
-              )}
-            </div>
-          );
-        })}
-      </div>
+              );
+            })}
+          </div>
+        </div>
+      </main>
 
+      {/* Bottom Action / Feedback Bar */}
       {!results ? (
-        <button
-          type="button"
-          className={styles.primaryButton}
-          onPointerDown={(e) => {
-            e.preventDefault();
-            void handleCheckAll();
-          }}
-          onClick={(e) => {
-            if (e.detail === 0) void handleCheckAll();
-          }}
-        >
-          まとめて判定
-        </button>
+        <footer className={styles.footerBar}>
+          <div className={styles.footerLeft}>
+            <button
+              type="button"
+              className={`${styles.toolButton} ${penOnly ? styles.toolButtonActive : ""}`}
+              onPointerDown={(e) => {
+                e.preventDefault();
+                setPenOnly((v) => !v);
+              }}
+              onClick={(e) => {
+                if (e.detail === 0) setPenOnly((v) => !v);
+              }}
+            >
+              <IconPen size={15} />
+              <span>ペン専用</span>
+            </button>
+          </div>
+
+          <button
+            type="button"
+            className={styles.judgeButton}
+            disabled={isJudging}
+            onPointerDown={(e) => {
+              e.preventDefault();
+              void handleJudge();
+            }}
+            onClick={(e) => {
+              if (e.detail === 0) void handleJudge();
+            }}
+          >
+            {isJudging ? "判定中..." : "判定する"}
+          </button>
+        </footer>
+      ) : allPassed ? (
+        <footer className={`${styles.footerBar} ${styles.footerSuccess}`}>
+          <div className={styles.feedbackTitleGroup}>
+            <span className={styles.feedbackIconPass}>
+              <IconCheck size={20} />
+            </span>
+            <div>
+              <div className={styles.feedbackTitlePass}>
+                {charCount > 1 ? `${charCount}文字とも正解` : "正解"}
+              </div>
+              <div className={styles.feedbackSubPass}>「{problem.word}」</div>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            className={styles.judgeButton}
+            onPointerDown={(e) => {
+              e.preventDefault();
+              void handleSaveAndNext();
+            }}
+            onClick={(e) => {
+              if (e.detail === 0) void handleSaveAndNext();
+            }}
+          >
+            <span>{index + 1 >= problems.length ? "結果を見る" : "次へ進む"}</span>
+            <IconArrowRight size={16} />
+          </button>
+        </footer>
       ) : (
-        <button
-          type="button"
-          className={`${styles.primaryButton} ${styles.nextButton}`}
-          onPointerDown={(e) => {
-            e.preventDefault();
-            void handleSaveAndNext();
-          }}
-          onClick={(e) => {
-            if (e.detail === 0) void handleSaveAndNext();
-          }}
-        >
-          {index + 1 >= problems.length ? "記録して完了" : "記録して次へ"}
-        </button>
+        <footer className={`${styles.footerBar} ${styles.footerDanger}`}>
+          <div className={styles.feedbackTitleGroup}>
+            <span className={styles.feedbackIconFail}>
+              <IconClose size={20} />
+            </span>
+            <div>
+              <div className={styles.feedbackTitleFail}>
+                「{failedChars.join("・")}」を確認
+              </div>
+              <div className={styles.feedbackSubFail}>
+                キャンバスを消して練習できます
+              </div>
+            </div>
+          </div>
+
+          <div className={styles.footerActions}>
+            <button
+              type="button"
+              className={`${styles.guideToggleButton} ${showGuide ? styles.guideToggleActive : ""}`}
+              onPointerDown={(e) => {
+                e.preventDefault();
+                setShowGuide((v) => !v);
+              }}
+              onClick={(e) => {
+                if (e.detail === 0) setShowGuide((v) => !v);
+              }}
+            >
+              <IconEye size={15} />
+              <span>薄いお手本</span>
+            </button>
+
+            <button
+              type="button"
+              className={styles.dangerNextButton}
+              onPointerDown={(e) => {
+                e.preventDefault();
+                void handleSaveAndNext();
+              }}
+              onClick={(e) => {
+                if (e.detail === 0) void handleSaveAndNext();
+              }}
+            >
+              {index + 1 >= problems.length ? "結果を見る" : "次へ進む"}
+            </button>
+          </div>
+        </footer>
       )}
-    </main>
+    </div>
   );
 }

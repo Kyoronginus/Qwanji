@@ -1,8 +1,19 @@
 import { useEffect, useState } from "react";
 import type { Database } from "sql.js";
-import { buildSessionQueue } from "./core/session";
-import type { AppSettings, KanjiMeta, KanjiStrokes, Problem } from "./core/types";
+import { Sidebar } from "./components/Sidebar";
+import type { NavTab } from "./components/Sidebar";
+import { planDailyDrill } from "./core/session";
+import { buildContinuitySummary } from "./core/stamps";
+import type {
+  AppSettings,
+  DrillLoad,
+  KanjiMeta,
+  KanjiStrokes,
+  Problem,
+  SessionSummary,
+} from "./core/types";
 import { HomePage } from "./pages/HomePage";
+import { ResultPage } from "./pages/ResultPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { StudyPage } from "./pages/StudyPage";
 import type { BackupPayload } from "./platform/backup";
@@ -10,7 +21,8 @@ import { ensureJapaneseModel, isMlKitAvailable } from "./platform/recognizer";
 import { SqliteStudyRepository } from "./platform/repository";
 import { openPersistentDatabase, saveDbBytes } from "./platform/sqlite";
 
-type View = "home" | "study" | "settings";
+type View = "home" | "study" | "result" | "settings" | "retention" | "kanji";
+type SessionKind = "daily" | "weak" | "new" | "random";
 
 interface AppCore {
   db: Database;
@@ -18,15 +30,25 @@ interface AppCore {
   refDict: Record<string, KanjiStrokes>;
 }
 
+interface ActiveSession {
+  id: number;
+  kind: SessionKind;
+  modeLabel: string;
+  requestedCount: number;
+  problems: Problem[];
+}
+
 const MASTER_VERSION = "joyo-v1";
+const SIDEBAR_GRADES = [4, 5, 6, 8];
+const STAMP_LOOKBACK_DAYS = 90;
 
 export default function App() {
   const [core, setCore] = useState<AppCore | null>(null);
   const [settings, setSettings] = useState<AppSettings | null>(null);
   const [view, setView] = useState<View>("home");
-  const [activeProblems, setActiveProblems] = useState<Problem[]>([]);
-  const [modeLabel, setModeLabel] = useState("今日のセッション");
-  const [sessionId, setSessionId] = useState(0);
+  const [drillLoad, setDrillLoad] = useState<DrillLoad>(5);
+  const [activeSession, setActiveSession] = useState<ActiveSession | null>(null);
+  const [lastSummary, setLastSummary] = useState<SessionSummary | null>(null);
   const [snapshotAt, setSnapshotAt] = useState(() => Date.now());
   const [mlKitReady, setMlKitReady] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -93,38 +115,62 @@ export default function App() {
     return <main style={{ padding: "24px" }}>DB・問題データを読み込み中...</main>;
   }
 
-  const getDailyQueue = (currentSettings: AppSettings, now: number) =>
-    buildSessionQueue({
-      dueProblems: core.repo.findDueProblems(now, 15),
-      newProblems: core.repo.findNewProblems(
-        currentSettings.targetGrades,
-        currentSettings.dailyNewLimit
-      ),
-      maxTotal: 15,
-      maxNew: currentSettings.dailyNewLimit,
+  const getDailyPlan = (targetCount: number, now: number) =>
+    planDailyDrill({
+      dueProblems: core.repo.findDueProblems(now, targetCount),
+      newProblems: core.repo.findNewProblems(settings.targetGrades, targetCount),
+      targetCount,
     });
 
-  const handleStartSession = () => {
-    const queue = getDailyQueue(settings, Date.now());
-    if (queue.length === 0) return;
-    setActiveProblems(queue);
-    setModeLabel("今日のセッション");
-    setSessionId((id) => id + 1);
-    setView("study");
-  };
+  const launchSession = (kind: SessionKind, countOverride?: number) => {
+    const now = Date.now();
+    let problems: Problem[] = [];
+    let modeLabel = "今日のドリル";
+    let requestedCount = countOverride ?? drillLoad;
 
-  const handleStartFreePractice = () => {
-    const problems = core.repo.getRandomProblems(settings.targetGrades, 10);
+    if (kind === "daily") {
+      problems = getDailyPlan(requestedCount, now).problems;
+      modeLabel = "今日のドリル";
+    } else if (kind === "weak") {
+      requestedCount = 10;
+      problems = core.repo.findWeakProblems(requestedCount);
+      modeLabel = "よく間違える字";
+    } else if (kind === "new") {
+      requestedCount = 5;
+      problems = core.repo.findNewProblems(settings.targetGrades, requestedCount);
+      modeLabel = "新出漢字";
+    } else {
+      requestedCount = 10;
+      problems = core.repo.getRandomProblems(settings.targetGrades, requestedCount);
+      modeLabel = "ランダムテスト";
+    }
+
     if (problems.length === 0) return;
-    setActiveProblems(problems);
-    setModeLabel("フリー練習");
-    setSessionId((id) => id + 1);
+
+    setActiveSession((prev) => ({
+      id: (prev?.id ?? 0) + 1,
+      kind,
+      modeLabel,
+      requestedCount,
+      problems,
+    }));
     setView("study");
   };
 
   const handleReturnHome = () => {
     setSnapshotAt(Date.now());
     setView("home");
+  };
+
+  const handleSessionComplete = (summary: SessionSummary) => {
+    setLastSummary(summary);
+    setSnapshotAt(Date.now());
+    setView("result");
+  };
+
+  const handleSelectTab = (tab: NavTab) => {
+    setSnapshotAt(Date.now());
+    setView(tab);
   };
 
   const handleUpdateSettings = async (next: AppSettings) => {
@@ -148,19 +194,47 @@ export default function App() {
     setSnapshotAt(Date.now());
   };
 
-  if (view === "study" && activeProblems.length > 0) {
+  const summary = core.repo.getDashboardSummary(snapshotAt, settings.targetGrades);
+  const stampLogs = core.repo.listStampLogs(
+    snapshotAt - STAMP_LOOKBACK_DAYS * 86_400_000
+  );
+  const continuity = buildContinuitySummary(
+    stampLogs,
+    snapshotAt,
+    settings.dailyGoal
+  );
+  const gradeProgress = core.repo.getGradeProgress(SIDEBAR_GRADES);
+
+  if (view === "study" && activeSession) {
     return (
       <StudyPage
-        key={sessionId}
+        key={activeSession.id}
         db={core.db}
         repo={core.repo}
-        problems={activeProblems}
+        problems={activeSession.problems}
         refDict={core.refDict}
         mlKitReady={mlKitReady}
         settings={settings}
-        modeLabel={modeLabel}
+        modeLabel={activeSession.modeLabel}
+        requestedCount={activeSession.requestedCount}
         onBackHome={handleReturnHome}
-        onSessionComplete={handleReturnHome}
+        onSessionComplete={handleSessionComplete}
+      />
+    );
+  }
+
+  if (view === "result" && lastSummary) {
+    return (
+      <ResultPage
+        summary={lastSummary}
+        continuity={continuity}
+        onBackHome={handleReturnHome}
+        onContinueDrill={() =>
+          launchSession(
+            activeSession?.kind ?? "daily",
+            lastSummary.requestedCount
+          )
+        }
       />
     );
   }
@@ -178,21 +252,72 @@ export default function App() {
     );
   }
 
-  const summary = core.repo.getDashboardSummary(snapshotAt, settings.targetGrades);
-  const cards = core.repo.listCards(100);
-  const queuedCount = getDailyQueue(settings, snapshotAt).length;
+  if (view === "retention" || view === "kanji") {
+    const label = view === "retention" ? "復習・定着" : "漢字一覧";
+    return (
+      <div style={{ display: "flex", width: "100%", height: "100%", minHeight: "100vh" }}>
+        <Sidebar
+          activeTab={view}
+          dueCount={summary.dueCardsCount}
+          learnedCount={summary.learnedCardsCount}
+          gradeProgress={gradeProgress}
+          now={snapshotAt}
+          onSelectTab={handleSelectTab}
+        />
+        <main
+          style={{
+            flex: 1,
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: "12px",
+            padding: "32px",
+          }}
+        >
+          <h1 style={{ margin: 0, fontFamily: "var(--font-round)", fontSize: "22px" }}>
+            {label}（次のステップで実装予定）
+          </h1>
+          <button
+            type="button"
+            onClick={handleReturnHome}
+            style={{
+              height: "42px",
+              padding: "0 20px",
+              borderRadius: "12px",
+              border: "1px solid var(--color-border)",
+              background: "var(--color-surface)",
+              color: "var(--color-text)",
+              fontWeight: 700,
+              cursor: "pointer",
+            }}
+          >
+            ホームへ戻る
+          </button>
+        </main>
+      </div>
+    );
+  }
+
+  const drillPlan = getDailyPlan(drillLoad, snapshotAt);
+  const weakCount = core.repo.countWeakKanji();
 
   return (
     <HomePage
       now={snapshotAt}
       summary={summary}
-      cards={cards}
-      settings={settings}
-      queuedCount={queuedCount}
-      mlKitReady={mlKitReady}
-      onStartSession={handleStartSession}
-      onStartFreePractice={handleStartFreePractice}
-      onOpenSettings={() => setView("settings")}
+      continuity={continuity}
+      gradeProgress={gradeProgress}
+      weakCount={weakCount}
+      drillLoad={drillLoad}
+      drillPlan={drillPlan}
+      onChangeLoad={setDrillLoad}
+      onSelectTab={handleSelectTab}
+      onStartDailyDrill={() => launchSession("daily")}
+      onStartWeakDrill={() => launchSession("weak")}
+      onStartNewDrill={() => launchSession("new")}
+      onStartRandomDrill={() => launchSession("random")}
+      onOpenFilterSettings={() => setView("settings")}
     />
   );
 }

@@ -1,18 +1,52 @@
 :root {
-  --color-bg: #f5f3ee;
-  --color-surface: #fffdf9;
-  --color-surface-subtle: #efece4;
-  --color-border: #d6d2c8;
-  --color-grid: #e5e1d8;
-  --color-text: #1c1917;
-  --color-muted: #6b665e;
-  --color-ink: #111827;
-  --color-accent: #1d4ed8;
-  --color-accent-soft: #dbeafe;
-  --color-success: #15803d;
-  --color-success-soft: #dcfce7;
-  --color-danger: #b91c1c;
-  --color-danger-soft: #fee2e2;
-  --radius-sm: 8px;
-  --radius-md: 12px;
+  /* Surfaces (Wordmark pine-tinted neutral ramp) */
+  --color-bg: #f6f8f4;
+  --color-sidebar: #edf2e8;
+  --color-surface: #ffffff;
+  --color-surface-subtle: #f3f6ef;
+  --color-surface-muted: #eef2e9;
+  --color-track: #e6ede0;
+
+  /* Borders & Hairlines */
+  --color-border: rgba(24, 60, 40, 0.09);
+  --color-border-strong: rgba(24, 60, 40, 0.16);
+  --color-grid: rgba(24, 60, 40, 0.08);
+
+  /* Ink & Text (Wordmark #183C28 pine) */
+  --color-text: #183c28;
+  --color-text-secondary: #4d6657;
+  --color-muted: #7b8f82;
+  --color-ink: #183c28;
+
+  /* Brand Accents (Fudemaru wing/body green & book vermilion) */
+  --color-accent: #189848;
+  --color-accent-hover: #147d3b;
+  --color-accent-bright: #24b85c;
+  --color-accent-soft: #eaf5df;
+  --color-accent-muted: #b9d5b3;
+
+  --color-success: #189848;
+  --color-success-soft: #eaf5df;
+  --color-danger: #dc4c34;
+  --color-danger-dark: #9f2d1d;
+  --color-danger-soft: #fdf2f0;
+
+  /* Radii (Playful Rounded, nested-consistent) */
+  --radius-xs: 8px;
+  --radius-sm: 12px;
+  --radius-md: 14px;
+  --radius-lg: 20px;
+  --radius-xl: 22px;
+
+  /* Shadows */
+  --shadow-xs: 0 1px 2px rgba(24, 60, 40, 0.04);
+  --shadow-sm: 0 2px 8px rgba(24, 60, 40, 0.04);
+  --shadow-md: 0 4px 20px rgba(24, 60, 40, 0.06);
+
+  /* Typography */
+  --font-ui: "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", "Yu Gothic", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-round: "Hiragino Maru Gothic ProN", "Hiragino Sans", "Noto Sans JP", "Yu Gothic", sans-serif;
+  --font-kanji: "Klee One", "Klee", "YuKyokasho", "Hiragino Mincho ProN", "Yu Mincho", serif;
+  --font-mincho: "Shippori Mincho", "Hiragino Mincho ProN", "Yu Mincho", serif;
+  --font-mono: "SF Mono", "IBM Plex Mono", ui-monospace, Menlo, monospace;
 }

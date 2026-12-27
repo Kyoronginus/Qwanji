@@ -1,20 +1,24 @@
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type React from "react";
-import styles from "./KanjiCanvas.module.css";
 import type { InkPoint, Point } from "../core/types";
+import { IconTrash, IconUndo } from "./Icons";
+import styles from "./KanjiCanvas.module.css";
 
 interface KanjiCanvasProps {
   size?: number;
   penOnly?: boolean;
   guideChar?: string;
+  status?: "idle" | "correct" | "wrong";
+  disabled?: boolean;
+  hideControls?: boolean;
   onStrokesChange?: (strokes: Point[][]) => void;
   onInkChange?: (inkStrokes: InkPoint[][]) => void;
 }
 
-const LINE_WIDTH = 6;
+const LINE_WIDTH = 7;
 
 function clamp(value: number, min: number, max: number): number {
-    return Math.max(min, Math.min(max, value));
+  return Math.max(min, Math.min(max, value));
 }
 
 function toNormalizedStrokes(rawStrokes: InkPoint[][], size: number): Point[][] {
@@ -28,7 +32,7 @@ function toNormalizedStrokes(rawStrokes: InkPoint[][], size: number): Point[][] 
 
 function drawGrid(ctx: CanvasRenderingContext2D, size: number) {
   ctx.save();
-  ctx.strokeStyle = "#e4e7ec";
+  ctx.strokeStyle = "rgba(24, 60, 40, 0.09)";
   ctx.lineWidth = 1;
   ctx.setLineDash([6, 6]);
   ctx.beginPath();
@@ -44,8 +48,8 @@ function drawStroke(ctx: CanvasRenderingContext2D, stroke: InkPoint[]) {
   if (stroke.length === 0) return;
 
   ctx.save();
-  ctx.strokeStyle = "#111827";
-  ctx.fillStyle = "#111827";
+  ctx.strokeStyle = "#183c28";
+  ctx.fillStyle = "#183c28";
   ctx.lineWidth = LINE_WIDTH;
   ctx.lineCap = "round";
   ctx.lineJoin = "round";
@@ -75,8 +79,8 @@ function drawStroke(ctx: CanvasRenderingContext2D, stroke: InkPoint[]) {
 
 function drawGuideChar(ctx: CanvasRenderingContext2D, size: number, char: string) {
   ctx.save();
-  ctx.fillStyle = "rgba(28, 25, 23, 0.11)";
-  ctx.font = `${Math.round(size * 0.72)}px "Klee One", "Hiragino Mincho ProN", "Yu Mincho", serif`;
+  ctx.fillStyle = "rgba(24, 60, 40, 0.13)";
+  ctx.font = `${Math.round(size * 0.72)}px "Klee One", "Klee", "Hiragino Mincho ProN", "Yu Mincho", serif`;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   ctx.fillText(char, size / 2, size / 2 + size * 0.03);
@@ -87,6 +91,9 @@ export function KanjiCanvas({
   size = 280,
   penOnly = false,
   guideChar,
+  status = "idle",
+  disabled = false,
+  hideControls = false,
   onStrokesChange,
   onInkChange,
 }: KanjiCanvasProps) {
@@ -95,6 +102,7 @@ export function KanjiCanvas({
   const strokesRef = useRef<InkPoint[][]>([]);
   const currentStrokeRef = useRef<InkPoint[] | null>(null);
   const activePointerIdRef = useRef<number | null>(null);
+  const [strokeCount, setStrokeCount] = useState(0);
 
   const redraw = useCallback(() => {
     const canvas = canvasRef.current;
@@ -142,6 +150,7 @@ export function KanjiCanvas({
   });
 
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (disabled) return;
     if (penOnly && e.pointerType !== "pen") return;
     if (activePointerIdRef.current !== null) return;
 
@@ -150,7 +159,6 @@ export function KanjiCanvas({
     const canvas = canvasRef.current;
     if (!canvas) return;
 
-    // 枠外にペンがはみ出しても pointerup を確実に受け取る
     canvas.setPointerCapture(e.pointerId);
     activePointerIdRef.current = e.pointerId;
 
@@ -169,7 +177,6 @@ export function KanjiCanvas({
     if (!canvas) return;
 
     const rect = canvas.getBoundingClientRect();
-    // 高速なペン移動で間引かれた中間座標も回収する（対応ブラウザ）
     const events = e.nativeEvent.getCoalescedEvents?.() ?? [e.nativeEvent];
     for (const ev of events) {
       currentStrokeRef.current.push(
@@ -189,6 +196,7 @@ export function KanjiCanvas({
 
     if (currentStrokeRef.current && currentStrokeRef.current.length > 0) {
       strokesRef.current = [...strokesRef.current, currentStrokeRef.current];
+      setStrokeCount(strokesRef.current.length);
       onStrokesChange?.(toNormalizedStrokes(strokesRef.current, size));
       onInkChange?.(strokesRef.current);
     }
@@ -198,27 +206,40 @@ export function KanjiCanvas({
   };
 
   const handleUndo = () => {
-    if (strokesRef.current.length === 0) return;
+    if (disabled || strokesRef.current.length === 0) return;
     strokesRef.current = strokesRef.current.slice(0, -1);
+    setStrokeCount(strokesRef.current.length);
     onStrokesChange?.(toNormalizedStrokes(strokesRef.current, size));
     onInkChange?.(strokesRef.current);
     redraw();
   };
 
   const handleClear = () => {
+    if (disabled || strokesRef.current.length === 0) return;
     strokesRef.current = [];
     currentStrokeRef.current = null;
+    setStrokeCount(0);
     onStrokesChange?.([]);
     onInkChange?.([]);
     redraw();
   };
 
+  const statusClass =
+    status === "correct"
+      ? styles.canvasCorrect
+      : status === "wrong"
+        ? styles.canvasWrong
+        : "";
+
   return (
     <div className={styles.wrapper}>
-      <div className={styles.canvasBox} style={{ width: size, height: size }}>
+      <div
+        className={`${styles.canvasBox} ${statusClass}`}
+        style={{ width: size, height: size }}
+      >
         <canvas
           ref={canvasRef}
-          className={styles.canvas}
+          className={`${styles.canvas} ${disabled ? styles.canvasDisabled : ""}`}
           style={{ width: size, height: size }}
           onPointerDown={handlePointerDown}
           onPointerMove={handlePointerMove}
@@ -227,34 +248,43 @@ export function KanjiCanvas({
           onLostPointerCapture={finishStroke}
         />
       </div>
-      <div className={styles.controls}>
-        <button
-          type="button"
-          className={styles.button}
-          onPointerDown={(e) => {
-            e.preventDefault();
-            handleUndo();
-          }}
-          onClick={(e) => {
-            if (e.detail === 0) handleUndo();
-          }}
+
+      {!hideControls && (
+        <div
+          className={`${styles.controls} ${strokeCount === 0 ? styles.controlsMuted : ""}`}
         >
-          1画戻す
-        </button>
-        <button
-          type="button"
-          className={styles.button}
-          onPointerDown={(e) => {
-            e.preventDefault();
-            handleClear();
-          }}
-          onClick={(e) => {
-            if (e.detail === 0) handleClear();
-          }}
-        >
-          全消し
-        </button>
-      </div>
+          <button
+            type="button"
+            className={styles.button}
+            disabled={disabled || strokeCount === 0}
+            onPointerDown={(e) => {
+              e.preventDefault();
+              handleUndo();
+            }}
+            onClick={(e) => {
+              if (e.detail === 0) handleUndo();
+            }}
+          >
+            <IconUndo size={14} />
+            <span>1画戻す</span>
+          </button>
+          <button
+            type="button"
+            className={styles.button}
+            disabled={disabled || strokeCount === 0}
+            onPointerDown={(e) => {
+              e.preventDefault();
+              handleClear();
+            }}
+            onClick={(e) => {
+              if (e.detail === 0) handleClear();
+            }}
+          >
+            <IconTrash size={14} />
+            <span>消す</span>
+          </button>
+        </div>
+      )}
     </div>
   );
 }

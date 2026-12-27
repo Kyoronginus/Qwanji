@@ -12,7 +12,9 @@ body,
   padding: 0;
   background-color: var(--color-bg);
   color: var(--color-text);
-  font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sans JP", sans-serif;
+  font-family: var(--font-ui);
+  line-break: strict;
+  -webkit-font-smoothing: antialiased;
   /* WebView / タブレット向けの誤動作防止 */
   overscroll-behavior: none;
   user-select: none;
@@ -23,6 +25,7 @@ body,
 
 button,
 label {
+  font-family: inherit;
   touch-action: manipulation;
 }
 

@@ -1,150 +1,353 @@
-import { formatCardState, formatGradeLabel, formatRelativeDue } from "../core/format";
-import type { AppSettings, KanjiCard } from "../core/types";
+import { useState } from "react";
+import { FUDEMARU } from "../assets/fudemaru";
+import {
+  IconArrowRight,
+  IconBook,
+  IconCheck,
+  IconChevron,
+  IconShuffle,
+  IconSliders,
+  IconTarget,
+} from "../components/Icons";
+import { Sidebar } from "../components/Sidebar";
+import type { NavTab } from "../components/Sidebar";
+import { StampBookModal } from "../components/StampBookModal";
+import { formatGradeLabel } from "../core/format";
+import type { DailyDrillPlan } from "../core/session";
+import type { ContinuitySummary } from "../core/stamps";
+import type { DrillLoad, GradeProgress } from "../core/types";
 import type { DashboardSummary } from "../platform/repository";
 import styles from "./HomePage.module.css";
 
 interface HomePageProps {
   now: number;
   summary: DashboardSummary;
-  cards: KanjiCard[];
-  settings: AppSettings;
-  queuedCount: number;
-  mlKitReady: boolean;
-  onStartSession: () => void;
-  onStartFreePractice: () => void;
-  onOpenSettings: () => void;
+  continuity: ContinuitySummary;
+  gradeProgress: GradeProgress[];
+  weakCount: number;
+  drillLoad: DrillLoad;
+  drillPlan: DailyDrillPlan;
+  onChangeLoad: (load: DrillLoad) => void;
+  onSelectTab: (tab: NavTab) => void;
+  onStartDailyDrill: () => void;
+  onStartWeakDrill: () => void;
+  onStartNewDrill: () => void;
+  onStartRandomDrill: () => void;
+  onOpenFilterSettings: () => void;
 }
+
+const LOAD_OPTIONS: DrillLoad[] = [5, 10, 20];
 
 export function HomePage({
   now,
   summary,
-  cards,
-  settings,
-  queuedCount,
-  mlKitReady,
-  onStartSession,
-  onStartFreePractice,
-  onOpenSettings,
+  continuity,
+  gradeProgress,
+  weakCount,
+  drillLoad,
+  drillPlan,
+  onChangeLoad,
+  onSelectTab,
+  onStartDailyDrill,
+  onStartWeakDrill,
+  onStartNewDrill,
+  onStartRandomDrill,
+  onOpenFilterSettings,
 }: HomePageProps) {
-  const gradeText = settings.targetGrades.map(formatGradeLabel).join("・");
+  const [stampModalOpen, setStampModalOpen] = useState(false);
+
+  const isFresh = summary.learnedCardsCount === 0 && continuity.todayCount === 0;
+  const isReviewCleared = !isFresh && summary.dueCardsCount === 0;
+
+  const mascotSrc = isFresh
+    ? FUDEMARU.waving
+    : isReviewCleared
+      ? FUDEMARU.cheering
+      : drillLoad === 20
+        ? FUDEMARU.glasses
+        : FUDEMARU.book;
+
+  const heroTitle = isFresh ? "最初のドリル" : "今日のドリル";
+  const totalInPlan = drillPlan.problems.length;
+  const reviewPct =
+    totalInPlan > 0 ? Math.round((drillPlan.reviewCount / totalInPlan) * 100) : 0;
+  const newPct =
+    totalInPlan > 0 ? Math.round((drillPlan.newCount / totalInPlan) * 100) : 0;
+  const goalPct = Math.min(
+    100,
+    Math.round((continuity.todayCount / continuity.dailyGoal) * 100)
+  );
+
+  const primaryGrade = gradeProgress[0];
+  const primaryGradePct =
+    primaryGrade && primaryGrade.total > 0
+      ? Math.round((primaryGrade.learned / primaryGrade.total) * 100)
+      : 0;
 
   return (
-    <main className={styles.page}>
-      <header className={styles.header}>
-        <div className={styles.titleGroup}>
-          <h1 className={styles.title}>Qwanji</h1>
-          <p className={styles.subtitle}>
-            対象: {gradeText} / 問題数: {summary.totalProblems}問
-            {mlKitReady ? " / ML Kit 有効" : ""}
-          </p>
-        </div>
-        <button
-          type="button"
-          className={styles.settingsButton}
-          onPointerDown={(e) => {
-            e.preventDefault();
-            onOpenSettings();
-          }}
-          onClick={(e) => {
-            if (e.detail === 0) onOpenSettings();
-          }}
-        >
-          設定
-        </button>
-      </header>
+    <div className={styles.shell}>
+      <Sidebar
+        activeTab="home"
+        dueCount={summary.dueCardsCount}
+        learnedCount={summary.learnedCardsCount}
+        gradeProgress={gradeProgress}
+        now={now}
+        onSelectTab={onSelectTab}
+      />
 
-      <section className={styles.statsGrid}>
-        <div className={styles.statCard}>
-          <span className={styles.statLabel}>復習待ち</span>
-          <span
-            className={`${styles.statValue} ${summary.dueCardsCount > 0 ? styles.statValueDue : ""}`}
-          >
-            {summary.dueCardsCount}
-          </span>
-          <span className={styles.statSub}>期限が来ている漢字</span>
-        </div>
-
-        <div className={styles.statCard}>
-          <span className={styles.statLabel}>今日の学習</span>
-          <span className={styles.statValue}>{summary.todayReviews}</span>
-          <span className={styles.statSub}>累計 {summary.totalReviews} 回</span>
-        </div>
-
-        <div className={styles.statCard}>
-          <span className={styles.statLabel}>学習済み漢字</span>
-          <span className={styles.statValue}>{summary.learnedCardsCount}</span>
-          <span className={styles.statSub}>対象 {summary.totalKanjiInTarget} 字中</span>
-        </div>
-      </section>
-
-      <section className={styles.actions}>
-        <button
-          type="button"
-          className={styles.primaryButton}
-          disabled={queuedCount === 0}
-          onPointerDown={(e) => {
-            e.preventDefault();
-            if (queuedCount > 0) onStartSession();
-          }}
-          onClick={(e) => {
-            if (e.detail === 0 && queuedCount > 0) onStartSession();
-          }}
-        >
-          {queuedCount > 0
-            ? `今日の学習をはじめる（${queuedCount}問）`
-            : "今日の復習・新規は完了"}
-        </button>
-
-        <button
-          type="button"
-          className={styles.secondaryButton}
-          onPointerDown={(e) => {
-            e.preventDefault();
-            onStartFreePractice();
-          }}
-          onClick={(e) => {
-            if (e.detail === 0) onStartFreePractice();
-          }}
-        >
-          フリー練習（ランダム10問）
-        </button>
-      </section>
-
-      <section className={styles.section}>
-        <div className={styles.sectionHeader}>
-          <h2 className={styles.sectionTitle}>復習スケジュール（漢字ごと）</h2>
-          <span className={styles.sectionMeta}>次回期限が近い順（最大100字）</span>
-        </div>
-
-        {cards.length === 0 ? (
-          <div className={styles.emptyState}>
-            まだ学習記録がありません。「今日の学習をはじめる」から1問解くと、ここに FSRS の次回復習予定が表示されます。
+      <main className={styles.stage}>
+        {/* 1. 継続の証：10日間の丸印漢字スタンプ帯 */}
+        <section className={styles.stampBand} aria-label="継続スタンプ">
+          <div className={styles.streakBlock}>
+            <div className={styles.streakNumbers}>
+              <span className={styles.streakValue}>{continuity.streakDays}</span>
+              <span
+                className={`${styles.streakUnit} ${continuity.streakDays === 0 ? styles.streakUnitMuted : ""}`}
+              >
+                日連続
+              </span>
+            </div>
+            <div className={styles.dividerV} />
           </div>
-        ) : (
-          <div className={styles.cardGrid}>
-            {cards.map((card) => {
-              const isDue = card.due <= now;
+
+          <div className={styles.stampRow}>
+            {continuity.recent10Days.map((day) => {
+              if (day.isToday && !day.stamped) {
+                return (
+                  <div key={day.dateKey} className={styles.stampCell}>
+                    <div className={styles.todayCircle}>
+                      {day.count}/{continuity.dailyGoal}
+                    </div>
+                    <span className={styles.dayLabelToday}>{day.label}</span>
+                  </div>
+                );
+              }
+
+              if (!day.stamped || !day.representativeChar) {
+                return (
+                  <div key={day.dateKey} className={styles.stampCell}>
+                    <div className={styles.emptyCircle}>·</div>
+                    <span className={styles.dayLabel}>{day.label}</span>
+                  </div>
+                );
+              }
+
               return (
-                <div
-                  key={card.char}
-                  className={`${styles.kanjiCard} ${isDue ? styles.kanjiCardDue : ""}`}
-                >
-                  <div className={styles.kanjiRow}>
-                    <span className={styles.kanjiChar}>{card.char}</span>
-                    <span className={styles.stateTag}>{formatCardState(card.state)}</span>
+                <div key={day.dateKey} className={styles.stampCell}>
+                  <div
+                    className={`${styles.hanko} ${day.peak ? styles.hankoPeak : ""}`}
+                    style={{ transform: `rotate(${day.rotationDeg}deg)` }}
+                  >
+                    {day.representativeChar}
                   </div>
-                  <div className={`${styles.dueText} ${isDue ? styles.dueTextNow : ""}`}>
-                    {formatRelativeDue(card.due, now)}
-                  </div>
-                  <div className={styles.cardMeta}>
-                    回数 {card.reps} / ミス {card.lapses}
-                  </div>
+                  <span
+                    className={day.isToday ? styles.dayLabelToday : styles.dayLabel}
+                  >
+                    {day.label}
+                  </span>
                 </div>
               );
             })}
           </div>
-        )}
-      </section>
-    </main>
+
+          <button
+            type="button"
+            className={styles.monthButton}
+            onClick={() => setStampModalOpen(true)}
+          >
+            <span className={styles.monthName}>{continuity.monthLabel}</span>
+            <span className={styles.monthCount}>{continuity.monthStampCount}印</span>
+            <IconChevron size={14} />
+          </button>
+        </section>
+
+        {/* 2. 主役カード：今日のドリル（パターンA・ネタバレなし・フデマル付き） */}
+        <section className={styles.heroCard} aria-label="今日のドリル">
+          <div className={styles.heroLeft}>
+            <div className={styles.heroHead}>
+              <div className={styles.heroTitleRow}>
+                <h1 className={styles.heroTitle}>{heroTitle}</h1>
+                {isReviewCleared && (
+                  <span className={styles.badgeAccent}>
+                    <IconCheck size={13} />
+                    <span>復習完了</span>
+                  </span>
+                )}
+                {drillPlan.reviewCount > 0 && (
+                  <span className={styles.badgeAccent}>
+                    復習 {drillPlan.reviewCount}
+                  </span>
+                )}
+                {drillPlan.newCount > 0 && (
+                  <span className={styles.badgeNeutral}>
+                    新出 {drillPlan.newCount}
+                  </span>
+                )}
+                {totalInPlan > 0 && (
+                  <span className={styles.minsText}>
+                    約{drillPlan.estimatedMinutes}分
+                  </span>
+                )}
+              </div>
+
+              <div className={styles.ratioTrack} aria-hidden="true">
+                {reviewPct > 0 && (
+                  <div
+                    className={styles.ratioReview}
+                    style={{ width: `${reviewPct}%` }}
+                  />
+                )}
+                {newPct > 0 && (
+                  <div
+                    className={styles.ratioNew}
+                    style={{ width: `${newPct}%` }}
+                  />
+                )}
+              </div>
+            </div>
+
+            <div className={styles.loadControl} role="group" aria-label="問題数">
+              {LOAD_OPTIONS.map((count) => (
+                <button
+                  key={count}
+                  type="button"
+                  className={`${styles.loadButton} ${drillLoad === count ? styles.loadButtonActive : ""}`}
+                  onClick={() => onChangeLoad(count)}
+                >
+                  {count}問
+                </button>
+              ))}
+            </div>
+
+            <div className={styles.heroFooter}>
+              <button
+                type="button"
+                className={styles.startButton}
+                disabled={totalInPlan === 0}
+                onClick={onStartDailyDrill}
+              >
+                <span>
+                  {totalInPlan > 0 ? `${totalInPlan}問をはじめる` : "問題がありません"}
+                </span>
+                {totalInPlan > 0 && <IconArrowRight size={16} />}
+              </button>
+
+              <div className={styles.goalRow}>
+                <span className={styles.goalLabel}>今日の目標</span>
+                <div className={styles.goalTrack}>
+                  <div
+                    className={styles.goalFill}
+                    style={{ width: `${goalPct}%` }}
+                  />
+                </div>
+                <span className={styles.goalValue}>
+                  {continuity.todayCount} / {continuity.dailyGoal}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <div className={styles.heroMascot}>
+            <img src={mascotSrc} alt="フデマル" className={styles.mascotImage} />
+          </div>
+        </section>
+
+        {/* 3. 下段4カード：目的別の練習メニュー（ネタバレなし・統一ラインアイコン） */}
+        <section className={styles.menuGrid} aria-label="その他のメニュー">
+          <button
+            type="button"
+            className={styles.menuCard}
+            disabled={weakCount === 0}
+            onClick={onStartWeakDrill}
+          >
+            <div className={styles.menuCardTop}>
+              <span
+                className={`${styles.menuIconBox} ${weakCount > 0 ? styles.menuIconDanger : ""}`}
+              >
+                <IconTarget size={20} />
+              </span>
+              <IconChevron size={16} className={styles.menuChevron} />
+            </div>
+            <div className={styles.menuCardBottom}>
+              <span className={styles.menuTitle}>よく間違える字</span>
+              <span
+                className={`${styles.menuMeta} ${weakCount > 0 ? styles.menuMetaDanger : ""}`}
+              >
+                {weakCount}字
+              </span>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            className={styles.menuCard}
+            onClick={onStartNewDrill}
+          >
+            <div className={styles.menuCardTop}>
+              <span className={`${styles.menuIconBox} ${styles.menuIconAccent}`}>
+                <IconBook size={20} />
+              </span>
+              <IconChevron size={16} className={styles.menuChevron} />
+            </div>
+            <div className={styles.menuCardBottom}>
+              <span className={styles.menuTitle}>新出漢字</span>
+              <span className={styles.menuMeta}>
+                {primaryGrade
+                  ? `${formatGradeLabel(primaryGrade.grade)} ・ ${primaryGrade.learned}/${primaryGrade.total}`
+                  : "5問"}
+              </span>
+            </div>
+            <div className={styles.cardProgressTrack}>
+              <div
+                className={styles.cardProgressFill}
+                style={{ width: `${primaryGradePct}%` }}
+              />
+            </div>
+          </button>
+
+          <button
+            type="button"
+            className={styles.menuCard}
+            onClick={onStartRandomDrill}
+          >
+            <div className={styles.menuCardTop}>
+              <span className={styles.menuIconBox}>
+                <IconShuffle size={20} />
+              </span>
+              <IconChevron size={16} className={styles.menuChevron} />
+            </div>
+            <div className={styles.menuCardBottom}>
+              <span className={styles.menuTitle}>ランダムテスト</span>
+              <span className={styles.menuMeta}>10問</span>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            className={styles.menuCard}
+            onClick={onOpenFilterSettings}
+          >
+            <div className={styles.menuCardTop}>
+              <span className={styles.menuIconBox}>
+                <IconSliders size={20} />
+              </span>
+              <IconChevron size={16} className={styles.menuChevron} />
+            </div>
+            <div className={styles.menuCardBottom}>
+              <span className={styles.menuTitle}>出題範囲</span>
+              <span className={styles.menuMeta}>学年設定</span>
+            </div>
+          </button>
+        </section>
+      </main>
+
+      {stampModalOpen && (
+        <StampBookModal
+          summary={continuity}
+          now={now}
+          onClose={() => setStampModalOpen(false)}
+        />
+      )}
+    </div>
   );
 }
