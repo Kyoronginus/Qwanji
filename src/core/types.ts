@@ -61,12 +61,15 @@ export interface ReviewLog {
   rating: ReviewRating;
 }
 
+export type JudgeStrictness = "standard" | "lenient";
+
 export interface AppSettings {
   targetGrades: number[];
   dailyNewLimit: number;
   dailyGoal: number;
   penOnlyMode: boolean;
   showGuide: boolean;
+  judgeStrictness: JudgeStrictness;
 }
 
 export type DrillLoad = 5 | 10 | 20;
@@ -92,4 +95,28 @@ export interface GradeProgress {
   grade: number;
   learned: number;
   total: number;
+}
+
+export interface RetentionRow {
+  card: KanjiCard;
+  grade: number;
+  strokeCount: number;
+  onYomi: string[];
+  kunYomi: string[];
+  sampleWords: string[];
+  totalReviews: number;
+  passedCount: number;
+}
+
+export interface KanjiCatalogItem {
+  char: string;
+  grade: number;
+  strokeCount: number;
+  onYomi: string[];
+  kunYomi: string[];
+  sampleWords: string[];
+  card: KanjiCard | null;
+  totalReviews: number;
+  passedCount: number;
+  problemCount: number;
 }

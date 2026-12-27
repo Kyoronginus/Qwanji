@@ -1,119 +1,370 @@
-.page {
+.shell {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  background-color: var(--color-bg);
+  overflow: hidden;
+}
+
+.stage {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  overflow-y: auto;
+  padding: clamp(16px, 2.8dvh, 28px) clamp(18px, 2.6vw, 32px);
+}
+
+.content {
+  max-width: 820px;
+  margin: 0 auto;
   display: flex;
   flex-direction: column;
-  gap: 20px;
-  padding: 20px 20px 40px;
-  max-width: 680px;
-  margin: 0 auto;
-  width: 100%;
+  gap: 18px;
+  padding-bottom: 24px;
 }
 
 .header {
   display: flex;
   align-items: center;
-  gap: 12px;
-}
-
-.backButton {
-  min-height: 44px;
-  padding: 8px 14px;
-  font-size: 14px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--color-border);
-  background: var(--color-surface);
-  color: var(--color-text);
-  cursor: pointer;
+  justify-content: space-between;
 }
 
 .title {
   margin: 0;
-  font-size: 20px;
+  font-family: var(--font-round);
+  font-size: clamp(20px, 3dvh, 24px);
+  font-weight: 700;
+  color: var(--color-text);
 }
 
 .card {
-  background: var(--color-surface);
+  background-color: var(--color-surface);
   border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  padding: 16px 20px;
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-xs);
+  padding: 20px 24px;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 16px;
+}
+
+.cardHead {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
 }
 
 .cardTitle {
   margin: 0;
-  font-size: 15px;
-}
-
-.chipRow {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.chip {
-  min-height: 42px;
-  padding: 6px 14px;
-  font-size: 14px;
-  border-radius: 999px;
-  border: 1px solid var(--color-border);
-  background: var(--color-surface);
+  font-family: var(--font-round);
+  font-size: 16px;
+  font-weight: 700;
   color: var(--color-text);
+}
+
+.cardSub {
+  margin: 0;
+  font-size: 12px;
+  color: var(--color-muted);
+  line-height: 1.5;
+}
+
+/* Grade Selection Grid */
+.gradeGrid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.gradeCard {
+  text-align: left;
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-border);
+  background-color: #f8faf6;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
   cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease;
 }
 
-.chipSelected {
-  background: var(--color-accent);
+.gradeCard:hover {
+  border-color: var(--color-border-strong);
+  background-color: var(--color-surface);
+}
+
+.gradeCardSelected {
+  background-color: var(--color-accent-soft);
+  border: 1.5px solid var(--color-accent);
+}
+
+.gradeCardSelected:hover {
+  background-color: var(--color-accent-soft);
   border-color: var(--color-accent);
-  color: #fff;
 }
 
-.toggleRow {
+.gradeCardTop {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  min-height: 40px;
-  font-size: 15px;
-  cursor: pointer;
+  gap: 8px;
 }
 
+.gradeName {
+  font-family: var(--font-round);
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--color-text);
+}
+
+.checkBadge {
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  border: 1.5px solid var(--color-border-strong);
+  background-color: var(--color-surface);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.checkBadgeOn {
+  border-color: var(--color-accent);
+  background-color: var(--color-accent);
+}
+
+.gradeMeta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+  color: var(--color-text-secondary);
+}
+
+.gradeLearned {
+  color: var(--color-accent);
+  font-family: var(--font-ui);
+  font-weight: 600;
+}
+
+/* Hairline Setting Rows */
+.settingList {
+  display: flex;
+  flex-direction: column;
+}
+
+.settingRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 14px 0;
+  border-top: 1px solid rgba(24, 60, 40, 0.07);
+}
+
+.settingRow:first-child {
+  padding-top: 2px;
+  border-top: none;
+}
+
+.settingRow:last-child {
+  padding-bottom: 2px;
+}
+
+.settingText {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.settingLabel {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--color-text);
+}
+
+.settingDesc {
+  font-size: 12px;
+  color: var(--color-muted);
+  line-height: 1.45;
+}
+
+/* Segmented Control */
+.segment {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+  border-radius: var(--radius-sm);
+  background-color: #eaefe4;
+  flex-shrink: 0;
+}
+
+.segmentButton {
+  min-width: 64px;
+  height: 34px;
+  padding: 0 12px;
+  border-radius: 9px;
+  border: none;
+  background: transparent;
+  color: var(--color-text-secondary);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.segmentButton:hover {
+  color: var(--color-text);
+}
+
+.segmentButtonActive {
+  background-color: var(--color-surface);
+  color: var(--color-text);
+  font-weight: 700;
+  box-shadow: var(--shadow-xs);
+}
+
+/* Pill Toggle Switch */
+.toggleSwitch {
+  position: relative;
+  width: 48px;
+  height: 28px;
+  padding: 0;
+  border-radius: 999px;
+  border: none;
+  background-color: #d6dfd2;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 160ms ease;
+}
+
+.toggleSwitchOn {
+  background-color: var(--color-accent);
+}
+
+.toggleThumb {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  background-color: #ffffff;
+  box-shadow: 0 1px 3px rgba(24, 60, 40, 0.22);
+  transition: transform 160ms ease;
+}
+
+.toggleSwitchOn .toggleThumb {
+  transform: translateX(20px);
+}
+
+/* Backup / Reset Actions */
 .actionRow {
   display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.actionGroup {
+  display: flex;
+  align-items: center;
   flex-wrap: wrap;
   gap: 10px;
 }
 
-.button {
-  min-height: 44px;
-  padding: 8px 16px;
-  font-size: 14px;
+.secondaryButton {
+  height: 40px;
+  padding: 0 16px;
   border-radius: var(--radius-sm);
-  border: 1px solid var(--color-border);
-  background: var(--color-surface);
+  border: 1px solid var(--color-border-strong);
+  background-color: var(--color-surface);
   color: var(--color-text);
+  font-size: 13px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
   cursor: pointer;
 }
 
+.secondaryButton:hover {
+  background-color: var(--color-surface-subtle);
+}
+
 .dangerButton {
-  border-color: var(--color-danger);
+  height: 40px;
+  padding: 0 14px;
+  border-radius: var(--radius-sm);
+  border: 1px solid rgba(220, 76, 52, 0.28);
+  background-color: var(--color-danger-soft);
   color: var(--color-danger);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.dangerButton:hover {
+  border-color: var(--color-danger);
 }
 
 .statusMessage {
   margin: 0;
   font-size: 13px;
+  font-weight: 600;
   color: var(--color-success);
 }
 
 .errorMessage {
   margin: 0;
   font-size: 13px;
+  font-weight: 600;
   color: var(--color-danger);
 }
 
-.note {
-  margin: 0;
+.creditBlock {
+  padding-top: 14px;
+  border-top: 1px solid rgba(24, 60, 40, 0.07);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.creditTitle {
   font-size: 12px;
+  font-weight: 700;
+  color: var(--color-text-secondary);
+}
+
+.creditText {
+  margin: 0;
+  font-size: 11px;
   color: var(--color-muted);
   line-height: 1.6;
+}
+
+@media (max-width: 860px) {
+  .shell {
+    flex-direction: column;
+  }
+
+  .gradeGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .settingRow {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
+  }
 }

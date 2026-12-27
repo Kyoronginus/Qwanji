@@ -3,9 +3,12 @@ import type {
     AppSettings,
     CardState,
     GradeProgress,
+    JudgeStrictness,
     KanjiCard,
+    KanjiCatalogItem,
     KanjiMeta,
     Problem,
+    RetentionRow,
     ReviewLog,
     ReviewRating,
 } from "../core/types";
@@ -18,6 +21,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
     dailyGoal: 20,
     penOnlyMode: false,
     showGuide: false,
+    judgeStrictness: "standard",
 };
 
 export interface DashboardSummary {
@@ -415,6 +419,10 @@ export class SqliteStudyRepository {
                     typeof parsed.showGuide === "boolean"
                         ? parsed.showGuide
                         : DEFAULT_SETTINGS.showGuide,
+                judgeStrictness:
+                    parsed.judgeStrictness === "lenient" || parsed.judgeStrictness === "standard"
+                        ? (parsed.judgeStrictness as JudgeStrictness)
+                        : DEFAULT_SETTINGS.judgeStrictness,
             };
         } catch {
             return { ...DEFAULT_SETTINGS };
@@ -584,6 +592,170 @@ export class SqliteStudyRepository {
                 sentenceAfter: String(r.sentence_after),
                 grade: Number(r.grade),
                 source: String(r.source) as Problem["source"],
+            };
+        });
+    }
+
+    findProblemsByChar(char: string, limit = 5): Problem[] {
+        const rows = this.queryAll(
+            `SELECT p.id, p.word, p.reading, p.sentence_before, p.sentence_target,
+                    p.sentence_after, p.grade, p.source
+             FROM problem_kanjis pk
+             JOIN problems p ON p.id = pk.problem_id
+             WHERE pk.char = ?
+             GROUP BY p.word
+             ORDER BY RANDOM()
+             LIMIT ?`,
+            [char, limit]
+        );
+        return rows.map((r) => {
+            const id = String(r.id);
+            return {
+                id,
+                word: String(r.word),
+                reading: String(r.reading),
+                targetKanjis: this.getProblemKanjis(id),
+                sentenceBefore: String(r.sentence_before),
+                sentenceTarget: String(r.sentence_target),
+                sentenceAfter: String(r.sentence_after),
+                grade: Number(r.grade),
+                source: String(r.source) as Problem["source"],
+            };
+        });
+    }
+
+    private splitCsv(raw: SqlValue): string[] {
+        const str = String(raw ?? "");
+        return str ? str.split(",").filter(Boolean) : [];
+    }
+
+    private getSampleWordsByChars(chars: string[]): Map<string, string[]> {
+        const map = new Map<string, string[]>();
+        if (chars.length === 0) return map;
+        const rows = this.queryAll(
+            `SELECT pk.char AS char, p.word AS word
+             FROM problem_kanjis pk
+             JOIN problems p ON p.id = pk.problem_id
+             GROUP BY pk.char, p.word`
+        );
+        const allowed = new Set(chars);
+        for (const r of rows) {
+            const ch = String(r.char);
+            if (!allowed.has(ch)) continue;
+            const list = map.get(ch) ?? [];
+            if (list.length < 4) {
+                list.push(String(r.word));
+                map.set(ch, list);
+            }
+        }
+        return map;
+    }
+
+    listRetentionRows(): RetentionRow[] {
+        const rows = this.queryAll(
+            `SELECT
+               c.char, c.due, c.stability, c.difficulty, c.elapsed_days, c.scheduled_days,
+               c.learning_step, c.reps, c.lapses, c.state, c.last_review, c.updated_at,
+               k.grade, k.stroke_count, k.on_yomi, k.kun_yomi,
+               COALESCE(s.total_reviews, 0) AS total_reviews,
+               COALESCE(s.passed_count, 0) AS passed_count
+             FROM kanji_cards c
+             JOIN kanji k ON k.char = c.char
+             LEFT JOIN (
+               SELECT char, COUNT(*) AS total_reviews, SUM(passed) AS passed_count
+               FROM review_logs
+               GROUP BY char
+             ) s ON s.char = c.char
+             ORDER BY c.due ASC`
+        );
+        const wordsMap = this.getSampleWordsByChars(rows.map((r) => String(r.char)));
+
+        return rows.map((r) => {
+            const ch = String(r.char);
+            return {
+                card: {
+                    char: ch,
+                    due: Number(r.due),
+                    stability: Number(r.stability),
+                    difficulty: Number(r.difficulty),
+                    elapsedDays: Number(r.elapsed_days),
+                    scheduledDays: Number(r.scheduled_days),
+                    learningStep: Number(r.learning_step),
+                    reps: Number(r.reps),
+                    lapses: Number(r.lapses),
+                    state: Number(r.state) as CardState,
+                    lastReview: r.last_review === null ? null : Number(r.last_review),
+                    updatedAt: Number(r.updated_at),
+                },
+                grade: Number(r.grade),
+                strokeCount: Number(r.stroke_count),
+                onYomi: this.splitCsv(r.on_yomi),
+                kunYomi: this.splitCsv(r.kun_yomi),
+                sampleWords: wordsMap.get(ch) ?? [],
+                totalReviews: Number(r.total_reviews ?? 0),
+                passedCount: Number(r.passed_count ?? 0),
+            };
+        });
+    }
+
+    listKanjiCatalog(grades: number[]): KanjiCatalogItem[] {
+        if (grades.length === 0) return [];
+        const placeholders = grades.map(() => "?").join(", ");
+        const rows = this.queryAll(
+            `SELECT
+               k.char, k.grade, k.stroke_count, k.on_yomi, k.kun_yomi,
+               c.due, c.stability, c.difficulty, c.elapsed_days, c.scheduled_days,
+               c.learning_step, c.reps, c.lapses, c.state, c.last_review, c.updated_at,
+               COALESCE(s.total_reviews, 0) AS total_reviews,
+               COALESCE(s.passed_count, 0) AS passed_count,
+               COALESCE(pc.problem_count, 0) AS problem_count
+             FROM kanji k
+             LEFT JOIN kanji_cards c ON c.char = k.char
+             LEFT JOIN (
+               SELECT char, COUNT(*) AS total_reviews, SUM(passed) AS passed_count
+               FROM review_logs
+               GROUP BY char
+             ) s ON s.char = k.char
+             LEFT JOIN (
+               SELECT char, COUNT(DISTINCT problem_id) AS problem_count
+               FROM problem_kanjis
+               GROUP BY char
+             ) pc ON pc.char = k.char
+             WHERE k.grade IN (${placeholders})
+             ORDER BY k.grade ASC, k.stroke_count ASC, k.char ASC`,
+            grades
+        );
+        const wordsMap = this.getSampleWordsByChars(rows.map((r) => String(r.char)));
+
+        return rows.map((r) => {
+            const ch = String(r.char);
+            const hasCard = r.due !== null && r.due !== undefined;
+            return {
+                char: ch,
+                grade: Number(r.grade),
+                strokeCount: Number(r.stroke_count),
+                onYomi: this.splitCsv(r.on_yomi),
+                kunYomi: this.splitCsv(r.kun_yomi),
+                sampleWords: wordsMap.get(ch) ?? [],
+                card: hasCard
+                    ? {
+                          char: ch,
+                          due: Number(r.due),
+                          stability: Number(r.stability),
+                          difficulty: Number(r.difficulty),
+                          elapsedDays: Number(r.elapsed_days),
+                          scheduledDays: Number(r.scheduled_days),
+                          learningStep: Number(r.learning_step),
+                          reps: Number(r.reps),
+                          lapses: Number(r.lapses),
+                          state: Number(r.state) as CardState,
+                          lastReview: r.last_review === null ? null : Number(r.last_review),
+                          updatedAt: Number(r.updated_at),
+                      }
+                    : null,
+                totalReviews: Number(r.total_reviews ?? 0),
+                passedCount: Number(r.passed_count ?? 0),
+                problemCount: Number(r.problem_count ?? 0),
             };
         });
     }

@@ -1,5 +1,5 @@
 import { matchKanji } from "../core/matcher";
-import type { InkPoint, KanjiStrokes, Point} from "../core/types";
+import type { InkPoint, JudgeStrictness, KanjiStrokes, Point } from "../core/types";
 import { isMlKitAvailable, recognizeWithMlKit } from "./recognizer";
 
 export interface JudgeResult {
@@ -17,6 +17,7 @@ export async function judgeKanji(params: {
     canvasSize: number;
     refDict: Record<string, KanjiStrokes>;
     mlKitReady: boolean;
+    strictness?: JudgeStrictness;
 }): Promise<JudgeResult> {
     const {
         expectedChar,
@@ -25,6 +26,7 @@ export async function judgeKanji(params: {
         canvasSize,
         refDict,
         mlKitReady,
+        strictness = "standard",
     } = params;
 
     if (strokes.length === 0) {
@@ -42,7 +44,8 @@ export async function judgeKanji(params: {
         const top5 = candidates.slice(0, 5);
         const idx = top5.findIndex((c)=> c.text === expectedChar);
         const rank = idx === -1 ? -1 : idx + 1;
-        const passed = rank === 1;
+        const maxRank = strictness === "lenient" ? 3 : 1;
+        const passed = rank >= 1 && rank <= maxRank;
         const score = rank === 1 ? 100 : rank > 1 ? Math.max(20, 80 - rank * 15) : 0;
         const candText = top5.map((c,i) => `${i + 1}:${c.text}`).join(" ");
         return {
@@ -66,6 +69,7 @@ export async function judgeKanji(params: {
     }
 
     const res = matchKanji(strokes, ref.strokes);
+    const passed = strictness === "lenient" ? res.passed || res.score >= 55 : res.passed;
       const detail =
     res.reason === "stroke_count_mismatch"
       ? `画数違い (${res.actualStrokes}/${res.expectedStrokes})`
@@ -75,7 +79,7 @@ export async function judgeKanji(params: {
 
     return {
         char: expectedChar,
-        passed: res.passed,
+        passed,
         score: res.score,
         engine: "matcher",
         detail

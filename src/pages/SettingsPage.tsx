@@ -1,16 +1,29 @@
 import { useRef, useState } from "react";
 import type React from "react";
+import { IconCheck, IconDownload, IconUpload } from "../components/Icons";
+import { Sidebar } from "../components/Sidebar";
+import type { NavTab } from "../components/Sidebar";
 import { formatGradeLabel } from "../core/format";
-import type { AppSettings } from "../core/types";
+import type { AppSettings, GradeProgress, JudgeStrictness } from "../core/types";
 import { downloadBackupJson, parseBackupJson } from "../platform/backup";
 import type { BackupPayload } from "../platform/backup";
 import styles from "./SettingsPage.module.css";
 
-const ALL_GRADES = [1, 2, 3, 4, 5, 6, 8];
-const NEW_LIMIT_OPTIONS = [3, 5, 10, 15];
+const DAILY_GOAL_OPTIONS = [10, 20, 30] as const;
+
+const STRICTNESS_OPTIONS: Array<{ value: JudgeStrictness; label: string }> = [
+  { value: "standard", label: "標準" },
+  { value: "lenient", label: "やや甘め" },
+];
 
 interface SettingsPageProps {
+  now: number;
   settings: AppSettings;
+  dueCount: number;
+  learnedCount: number;
+  sidebarGradeProgress: GradeProgress[];
+  allGradeProgress: GradeProgress[];
+  onSelectTab: (tab: NavTab) => void;
   onUpdateSettings: (next: AppSettings) => Promise<void>;
   onExportBackup: () => BackupPayload;
   onImportBackup: (payload: BackupPayload) => Promise<{
@@ -18,16 +31,20 @@ interface SettingsPageProps {
     importedLogs: number;
   }>;
   onResetHistory: () => Promise<void>;
-  onBack: () => void;
 }
 
 export function SettingsPage({
+  now,
   settings,
+  dueCount,
+  learnedCount,
+  sidebarGradeProgress,
+  allGradeProgress,
+  onSelectTab,
   onUpdateSettings,
   onExportBackup,
   onImportBackup,
   onResetHistory,
-  onBack,
 }: SettingsPageProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [status, setStatus] = useState<string | null>(null);
@@ -78,163 +95,255 @@ export function SettingsPage({
     if (!ok) return;
     setError(null);
     await onResetHistory();
-    setStatus("学習履歴をリセットしました。");
+    setStatus("学習履歴を初期化しました。");
   };
 
   return (
-    <main className={styles.page}>
-      <header className={styles.header}>
-        <button
-          type="button"
-          className={styles.backButton}
-          onPointerDown={(e) => {
-            e.preventDefault();
-            onBack();
-          }}
-          onClick={(e) => {
-            if (e.detail === 0) onBack();
-          }}
-        >
-          ← ホーム
-        </button>
-        <h1 className={styles.title}>設定</h1>
-      </header>
+    <div className={styles.shell}>
+      <Sidebar
+        activeTab="settings"
+        dueCount={dueCount}
+        learnedCount={learnedCount}
+        gradeProgress={sidebarGradeProgress}
+        now={now}
+        onSelectTab={onSelectTab}
+      />
 
-      <section className={styles.card}>
-        <h2 className={styles.cardTitle}>出題する学年（複数選択）</h2>
-        <div className={styles.chipRow}>
-          {ALL_GRADES.map((g) => {
-            const selected = settings.targetGrades.includes(g);
-            return (
+      <main className={styles.stage}>
+        <div className={styles.content}>
+          <header className={styles.header}>
+            <h1 className={styles.title}>設定</h1>
+          </header>
+
+          {/* Card 1: 出題する学年範囲 */}
+          <section className={styles.card}>
+            <div className={styles.cardHead}>
+              <h2 className={styles.cardTitle}>出題する学年範囲</h2>
+              <p className={styles.cardSub}>
+                「今日のドリル」や「新出漢字」で出題する学年を複数選択できます（最低1学年）。
+              </p>
+            </div>
+
+            <div className={styles.gradeGrid}>
+              {allGradeProgress.map((gp) => {
+                const selected = settings.targetGrades.includes(gp.grade);
+                return (
+                  <button
+                    key={gp.grade}
+                    type="button"
+                    aria-pressed={selected}
+                    className={`${styles.gradeCard} ${
+                      selected ? styles.gradeCardSelected : ""
+                    }`}
+                    onClick={() => toggleGrade(gp.grade)}
+                  >
+                    <div className={styles.gradeCardTop}>
+                      <span className={styles.gradeName}>
+                        {formatGradeLabel(gp.grade)}
+                      </span>
+                      <span
+                        className={`${styles.checkBadge} ${
+                          selected ? styles.checkBadgeOn : ""
+                        }`}
+                        aria-hidden="true"
+                      >
+                        {selected && <IconCheck size={12} />}
+                      </span>
+                    </div>
+                    <div className={styles.gradeMeta}>
+                      <span>{gp.total.toLocaleString()}字</span>
+                      {gp.learned > 0 && (
+                        <span className={styles.gradeLearned}>
+                          学習済み {gp.learned}
+                        </span>
+                      )}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+
+          {/* Card 2: 学習・手書き設定 */}
+          <section className={styles.card}>
+            <div className={styles.cardHead}>
+              <h2 className={styles.cardTitle}>学習・手書き設定</h2>
+            </div>
+
+            <div className={styles.settingList}>
+              <div className={styles.settingRow}>
+                <div className={styles.settingText}>
+                  <div className={styles.settingLabel}>1日の目標文字数</div>
+                  <div className={styles.settingDesc}>
+                    スタンプ帳に本日分が押印される目標文字数です。
+                  </div>
+                </div>
+                <div className={styles.segment} role="group" aria-label="1日の目標文字数">
+                  {DAILY_GOAL_OPTIONS.map((goal) => (
+                    <button
+                      key={goal}
+                      type="button"
+                      className={`${styles.segmentButton} ${
+                        settings.dailyGoal === goal ? styles.segmentButtonActive : ""
+                      }`}
+                      onClick={() => {
+                        void onUpdateSettings({ ...settings, dailyGoal: goal });
+                      }}
+                    >
+                      {goal}字
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className={styles.settingRow}>
+                <div className={styles.settingText}>
+                  <div className={styles.settingLabel}>ペン専用モード</div>
+                  <div className={styles.settingDesc}>
+                    スタイラス入力のみを受け付け、手のひらの誤タッチを防ぎます。
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={settings.penOnlyMode}
+                  aria-label="ペン専用モード"
+                  className={`${styles.toggleSwitch} ${
+                    settings.penOnlyMode ? styles.toggleSwitchOn : ""
+                  }`}
+                  onClick={() => {
+                    void onUpdateSettings({
+                      ...settings,
+                      penOnlyMode: !settings.penOnlyMode,
+                    });
+                  }}
+                >
+                  <span className={styles.toggleThumb} />
+                </button>
+              </div>
+
+              <div className={styles.settingRow}>
+                <div className={styles.settingText}>
+                  <div className={styles.settingLabel}>薄いお手本を最初から表示</div>
+                  <div className={styles.settingDesc}>
+                    書き取り枠に薄いお手本を重ねた状態で学習を始めます。
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={settings.showGuide}
+                  aria-label="薄いお手本を最初から表示"
+                  className={`${styles.toggleSwitch} ${
+                    settings.showGuide ? styles.toggleSwitchOn : ""
+                  }`}
+                  onClick={() => {
+                    void onUpdateSettings({
+                      ...settings,
+                      showGuide: !settings.showGuide,
+                    });
+                  }}
+                >
+                  <span className={styles.toggleThumb} />
+                </button>
+              </div>
+
+              <div className={styles.settingRow}>
+                <div className={styles.settingText}>
+                  <div className={styles.settingLabel}>手書き判定の厳しさ</div>
+                  <div className={styles.settingDesc}>
+                    「やや甘め」は認識候補の上位3位以内・形の許容幅を広げて正解にします。
+                  </div>
+                </div>
+                <div className={styles.segment} role="group" aria-label="手書き判定の厳しさ">
+                  {STRICTNESS_OPTIONS.map((opt) => (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      className={`${styles.segmentButton} ${
+                        settings.judgeStrictness === opt.value
+                          ? styles.segmentButtonActive
+                          : ""
+                      }`}
+                      onClick={() => {
+                        void onUpdateSettings({
+                          ...settings,
+                          judgeStrictness: opt.value,
+                        });
+                      }}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </section>
+
+          {/* Card 3: データ管理・収録データ */}
+          <section className={styles.card}>
+            <div className={styles.cardHead}>
+              <h2 className={styles.cardTitle}>データ管理</h2>
+              <p className={styles.cardSub}>
+                学習履歴はこの端末内の SQLite に保存されています。端末変更前に JSON 形式でバックアップできます。
+              </p>
+            </div>
+
+            <div className={styles.actionRow}>
+              <div className={styles.actionGroup}>
+                <button
+                  type="button"
+                  className={styles.secondaryButton}
+                  onClick={handleExport}
+                >
+                  <IconDownload size={15} />
+                  <span>バックアップ書き出し</span>
+                </button>
+
+                <button
+                  type="button"
+                  className={styles.secondaryButton}
+                  onClick={() => fileInputRef.current?.click()}
+                >
+                  <IconUpload size={15} />
+                  <span>バックアップ読み込み</span>
+                </button>
+
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="application/json,.json"
+                  style={{ display: "none" }}
+                  onChange={(e) => {
+                    void handleFileChange(e);
+                  }}
+                />
+              </div>
+
               <button
-                key={g}
                 type="button"
-                className={`${styles.chip} ${selected ? styles.chipSelected : ""}`}
-                onPointerDown={(e) => {
-                  e.preventDefault();
-                  toggleGrade(g);
-                }}
-                onClick={(e) => {
-                  if (e.detail === 0) toggleGrade(g);
+                className={styles.dangerButton}
+                onClick={() => {
+                  void handleReset();
                 }}
               >
-                {formatGradeLabel(g)}
+                学習履歴を初期化
               </button>
-            );
-          })}
+            </div>
+
+            {status && <p className={styles.statusMessage}>{status}</p>}
+            {error && <p className={styles.errorMessage}>{error}</p>}
+
+            <div className={styles.creditBlock}>
+              <div className={styles.creditTitle}>収録データ・ライセンス</div>
+              <p className={styles.creditText}>
+                KANJIDIC2 (EDRDG, CC BY-SA 4.0) / KanjiVG (Ulrich Apel, CC BY-SA 3.0) /
+                graded-vocab-ja (CC BY 4.0) / yomi-dict (Apache-2.0) / Tatoeba (CC BY 2.0)
+              </p>
+            </div>
+          </section>
         </div>
-      </section>
-
-      <section className={styles.card}>
-        <h2 className={styles.cardTitle}>1セッションの新規出題上限</h2>
-        <div className={styles.chipRow}>
-          {NEW_LIMIT_OPTIONS.map((n) => {
-            const selected = settings.dailyNewLimit === n;
-            return (
-              <button
-                key={n}
-                type="button"
-                className={`${styles.chip} ${selected ? styles.chipSelected : ""}`}
-                onPointerDown={(e) => {
-                  e.preventDefault();
-                  void onUpdateSettings({ ...settings, dailyNewLimit: n });
-                }}
-                onClick={(e) => {
-                  if (e.detail === 0) {
-                    void onUpdateSettings({ ...settings, dailyNewLimit: n });
-                  }
-                }}
-              >
-                {n}問
-              </button>
-            );
-          })}
-        </div>
-      </section>
-
-      <section className={styles.card}>
-        <h2 className={styles.cardTitle}>書き取りデフォルト設定</h2>
-        <label className={styles.toggleRow}>
-          <span>ペン専用モード（手のひら誤爆防止）</span>
-          <input
-            type="checkbox"
-            checked={settings.penOnlyMode}
-            onChange={(e) => {
-              void onUpdateSettings({ ...settings, penOnlyMode: e.target.checked });
-            }}
-          />
-        </label>
-        <label className={styles.toggleRow}>
-          <span>薄いお手本ガイドを最初から表示</span>
-          <input
-            type="checkbox"
-            checked={settings.showGuide}
-            onChange={(e) => {
-              void onUpdateSettings({ ...settings, showGuide: e.target.checked });
-            }}
-          />
-        </label>
-      </section>
-
-      <section className={styles.card}>
-        <h2 className={styles.cardTitle}>データ管理・バックアップ</h2>
-        <p className={styles.note}>
-          学習履歴はこの端末内の SQLite に保存されています。端末変更やアプリ再インストール前に JSON でバックアップできます。
-        </p>
-        <div className={styles.actionRow}>
-          <button
-            type="button"
-            className={styles.button}
-            onPointerDown={(e) => {
-              e.preventDefault();
-              handleExport();
-            }}
-            onClick={(e) => {
-              if (e.detail === 0) handleExport();
-            }}
-          >
-            JSON エクスポート
-          </button>
-
-          <button
-            type="button"
-            className={styles.button}
-            onClick={() => fileInputRef.current?.click()}
-          >
-            JSON インポート
-          </button>
-
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept="application/json,.json"
-            style={{ display: "none" }}
-            onChange={(e) => {
-              void handleFileChange(e);
-            }}
-          />
-
-          <button
-            type="button"
-            className={`${styles.button} ${styles.dangerButton}`}
-            onClick={() => {
-              void handleReset();
-            }}
-          >
-            学習履歴をリセット
-          </button>
-        </div>
-
-        {status && <p className={styles.statusMessage}>{status}</p>}
-        {error && <p className={styles.errorMessage}>{error}</p>}
-      </section>
-
-      <section className={styles.card}>
-        <h2 className={styles.cardTitle}>収録データ・ライセンス</h2>
-        <p className={styles.note}>
-          KANJIDIC2 (EDRDG, CC BY-SA 4.0) / KanjiVG (Ulrich Apel, CC BY-SA 3.0) / graded-vocab-ja (CC BY 4.0) / yomi-dict (Apache-2.0) / Tatoeba (CC BY 2.0)
-        </p>
-      </section>
-    </main>
+      </main>
+    </div>
   );
 }

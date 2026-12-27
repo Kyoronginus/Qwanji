@@ -1,6 +1,5 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import type { Database } from "sql.js";
-import { Sidebar } from "./components/Sidebar";
 import type { NavTab } from "./components/Sidebar";
 import { planDailyDrill } from "./core/session";
 import { buildContinuitySummary } from "./core/stamps";
@@ -13,7 +12,10 @@ import type {
   SessionSummary,
 } from "./core/types";
 import { HomePage } from "./pages/HomePage";
+import { KanjiIndexPage } from "./pages/KanjiIndexPage";
+import type { GradeGroupKey } from "./pages/KanjiIndexPage";
 import { ResultPage } from "./pages/ResultPage";
+import { RetentionPage } from "./pages/RetentionPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { StudyPage } from "./pages/StudyPage";
 import type { BackupPayload } from "./platform/backup";
@@ -22,7 +24,7 @@ import { SqliteStudyRepository } from "./platform/repository";
 import { openPersistentDatabase, saveDbBytes } from "./platform/sqlite";
 
 type View = "home" | "study" | "result" | "settings" | "retention" | "kanji";
-type SessionKind = "daily" | "weak" | "new" | "random";
+type SessionKind = "daily" | "due" | "weak" | "new" | "random" | "char";
 
 interface AppCore {
   db: Database;
@@ -36,11 +38,21 @@ interface ActiveSession {
   modeLabel: string;
   requestedCount: number;
   problems: Problem[];
+  targetChar?: string;
 }
 
 const MASTER_VERSION = "joyo-v1";
+const ALL_GRADES = [1, 2, 3, 4, 5, 6, 8];
 const SIDEBAR_GRADES = [4, 5, 6, 8];
 const STAMP_LOOKBACK_DAYS = 90;
+
+function gradeToGroupKey(grade: number): GradeGroupKey {
+  if (grade >= 1 && grade <= 3) return "g1_3";
+  if (grade === 4) return "g4";
+  if (grade === 5) return "g5";
+  if (grade === 6) return "g6";
+  return "jh";
+}
 
 export default function App() {
   const [core, setCore] = useState<AppCore | null>(null);
@@ -49,6 +61,10 @@ export default function App() {
   const [drillLoad, setDrillLoad] = useState<DrillLoad>(5);
   const [activeSession, setActiveSession] = useState<ActiveSession | null>(null);
   const [lastSummary, setLastSummary] = useState<SessionSummary | null>(null);
+  const [inspectedKanji, setInspectedKanji] = useState<{
+    char: string;
+    gradeGroup: GradeGroupKey;
+  } | null>(null);
   const [snapshotAt, setSnapshotAt] = useState(() => Date.now());
   const [mlKitReady, setMlKitReady] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -104,6 +120,11 @@ export default function App() {
     };
   }, []);
 
+  const loadCatalog = useCallback(
+    (grades: number[]) => (core ? core.repo.listKanjiCatalog(grades) : []),
+    [core]
+  );
+
   if (error) {
     return (
       <main style={{ padding: "24px", color: "var(--color-danger)" }}>
@@ -122,15 +143,23 @@ export default function App() {
       targetCount,
     });
 
-  const launchSession = (kind: SessionKind, countOverride?: number) => {
+  const launchSession = (
+    kind: SessionKind,
+    options?: { count?: number; char?: string }
+  ) => {
     const now = Date.now();
     let problems: Problem[] = [];
     let modeLabel = "今日のドリル";
-    let requestedCount = countOverride ?? drillLoad;
+    let requestedCount = options?.count ?? drillLoad;
+    let targetChar: string | undefined;
 
     if (kind === "daily") {
       problems = getDailyPlan(requestedCount, now).problems;
       modeLabel = "今日のドリル";
+    } else if (kind === "due") {
+      requestedCount = options?.count ?? 20;
+      problems = core.repo.findDueProblems(now, requestedCount);
+      modeLabel = "復習ドリル";
     } else if (kind === "weak") {
       requestedCount = 10;
       problems = core.repo.findWeakProblems(requestedCount);
@@ -139,22 +168,34 @@ export default function App() {
       requestedCount = 5;
       problems = core.repo.findNewProblems(settings.targetGrades, requestedCount);
       modeLabel = "新出漢字";
+    } else if (kind === "char" && options?.char) {
+      targetChar = options.char;
+      requestedCount = options.count ?? 5;
+      problems = core.repo.findProblemsByChar(options.char, requestedCount);
+      modeLabel = `「${options.char}」の練習`;
     } else {
       requestedCount = 10;
       problems = core.repo.getRandomProblems(settings.targetGrades, requestedCount);
       modeLabel = "ランダムテスト";
     }
 
-    if (problems.length === 0) return;
+    if (problems.length === 0) return false;
+
+    const effectiveCount =
+      kind === "due" || kind === "char"
+        ? Math.min(requestedCount, problems.length)
+        : requestedCount;
 
     setActiveSession((prev) => ({
       id: (prev?.id ?? 0) + 1,
       kind,
       modeLabel,
-      requestedCount,
+      requestedCount: effectiveCount,
       problems,
+      targetChar,
     }));
     setView("study");
+    return true;
   };
 
   const handleReturnHome = () => {
@@ -169,8 +210,15 @@ export default function App() {
   };
 
   const handleSelectTab = (tab: NavTab) => {
+    setInspectedKanji(null);
     setSnapshotAt(Date.now());
     setView(tab);
+  };
+
+  const handleInspectKanji = (char: string, grade: number) => {
+    setInspectedKanji({ char, gradeGroup: gradeToGroupKey(grade) });
+    setSnapshotAt(Date.now());
+    setView("kanji");
   };
 
   const handleUpdateSettings = async (next: AppSettings) => {
@@ -203,7 +251,10 @@ export default function App() {
     snapshotAt,
     settings.dailyGoal
   );
-  const gradeProgress = core.repo.getGradeProgress(SIDEBAR_GRADES);
+  const allGradeProgress = core.repo.getGradeProgress(ALL_GRADES);
+  const sidebarGradeProgress = allGradeProgress.filter((gp) =>
+    SIDEBAR_GRADES.includes(gp.grade)
+  );
 
   if (view === "study" && activeSession) {
     return (
@@ -229,12 +280,56 @@ export default function App() {
         summary={lastSummary}
         continuity={continuity}
         onBackHome={handleReturnHome}
-        onContinueDrill={() =>
-          launchSession(
-            activeSession?.kind ?? "daily",
-            lastSummary.requestedCount
-          )
-        }
+        onContinueDrill={() => {
+          const started = launchSession(activeSession?.kind ?? "daily", {
+            count: lastSummary.requestedCount,
+            char: activeSession?.targetChar,
+          });
+          if (!started) {
+            launchSession("daily", { count: drillLoad });
+          }
+        }}
+      />
+    );
+  }
+
+  if (view === "retention") {
+    const retentionRows = core.repo.listRetentionRows();
+    return (
+      <RetentionPage
+        now={snapshotAt}
+        rows={retentionRows}
+        dueCount={summary.dueCardsCount}
+        learnedCount={summary.learnedCardsCount}
+        gradeProgress={sidebarGradeProgress}
+        onSelectTab={handleSelectTab}
+        onStartDueReview={() => {
+          launchSession("due", { count: 20 });
+        }}
+        onInspectKanji={handleInspectKanji}
+      />
+    );
+  }
+
+  if (view === "kanji") {
+    const defaultGradeGroup = gradeToGroupKey(settings.targetGrades[0] ?? 4);
+    const kanjiKey = inspectedKanji
+      ? `${inspectedKanji.gradeGroup}-${inspectedKanji.char}`
+      : `default-${defaultGradeGroup}`;
+    return (
+      <KanjiIndexPage
+        key={kanjiKey}
+        now={snapshotAt}
+        dueCount={summary.dueCardsCount}
+        learnedCount={summary.learnedCardsCount}
+        gradeProgress={sidebarGradeProgress}
+        initialGradeGroup={inspectedKanji?.gradeGroup ?? defaultGradeGroup}
+        initialChar={inspectedKanji?.char ?? null}
+        loadCatalog={loadCatalog}
+        onSelectTab={handleSelectTab}
+        onPracticeChar={(char) => {
+          launchSession("char", { char, count: 5 });
+        }}
       />
     );
   }
@@ -242,60 +337,18 @@ export default function App() {
   if (view === "settings") {
     return (
       <SettingsPage
+        now={snapshotAt}
         settings={settings}
+        dueCount={summary.dueCardsCount}
+        learnedCount={summary.learnedCardsCount}
+        sidebarGradeProgress={sidebarGradeProgress}
+        allGradeProgress={allGradeProgress}
+        onSelectTab={handleSelectTab}
         onUpdateSettings={handleUpdateSettings}
         onExportBackup={() => core.repo.exportBackup()}
         onImportBackup={handleImportBackup}
         onResetHistory={handleResetHistory}
-        onBack={handleReturnHome}
       />
-    );
-  }
-
-  if (view === "retention" || view === "kanji") {
-    const label = view === "retention" ? "復習・定着" : "漢字一覧";
-    return (
-      <div style={{ display: "flex", width: "100%", height: "100%", minHeight: "100vh" }}>
-        <Sidebar
-          activeTab={view}
-          dueCount={summary.dueCardsCount}
-          learnedCount={summary.learnedCardsCount}
-          gradeProgress={gradeProgress}
-          now={snapshotAt}
-          onSelectTab={handleSelectTab}
-        />
-        <main
-          style={{
-            flex: 1,
-            display: "flex",
-            flexDirection: "column",
-            alignItems: "center",
-            justifyContent: "center",
-            gap: "12px",
-            padding: "32px",
-          }}
-        >
-          <h1 style={{ margin: 0, fontFamily: "var(--font-round)", fontSize: "22px" }}>
-            {label}（次のステップで実装予定）
-          </h1>
-          <button
-            type="button"
-            onClick={handleReturnHome}
-            style={{
-              height: "42px",
-              padding: "0 20px",
-              borderRadius: "12px",
-              border: "1px solid var(--color-border)",
-              background: "var(--color-surface)",
-              color: "var(--color-text)",
-              fontWeight: 700,
-              cursor: "pointer",
-            }}
-          >
-            ホームへ戻る
-          </button>
-        </main>
-      </div>
     );
   }
 
@@ -307,7 +360,7 @@ export default function App() {
       now={snapshotAt}
       summary={summary}
       continuity={continuity}
-      gradeProgress={gradeProgress}
+      gradeProgress={sidebarGradeProgress}
       weakCount={weakCount}
       drillLoad={drillLoad}
       drillPlan={drillPlan}
@@ -317,7 +370,7 @@ export default function App() {
       onStartWeakDrill={() => launchSession("weak")}
       onStartNewDrill={() => launchSession("new")}
       onStartRandomDrill={() => launchSession("random")}
-      onOpenFilterSettings={() => setView("settings")}
+      onOpenFilterSettings={() => handleSelectTab("settings")}
     />
   );
 }

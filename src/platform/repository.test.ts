@@ -183,6 +183,7 @@ describe("SqliteStudyRepository", () => {
       dailyGoal: 20,
       penOnlyMode: true,
       showGuide: true,
+      judgeStrictness: "lenient",
     });
     expect(repo.loadSettings()).toEqual({
       targetGrades: [4, 5],
@@ -190,6 +191,7 @@ describe("SqliteStudyRepository", () => {
       dailyGoal: 20,
       penOnlyMode: true,
       showGuide: true,
+      judgeStrictness: "lenient",
     });
 
     const now = 1_700_000_000_000;
@@ -232,5 +234,89 @@ describe("SqliteStudyRepository", () => {
     expect(restored).toEqual({ importedCards: 1, importedLogs: 1 });
     expect(repo.listCards()).toHaveLength(1);
     expect(repo.countReviewLogs()).toBe(1);
+  });
+
+  it("listRetentionRows / listKanjiCatalog / findProblemsByChar で定着一覧と漢字カタログを引ける", async () => {
+    const db = await openMemoryDatabase();
+    const repo = new SqliteStudyRepository(db);
+
+    repo.bulkLoadMaster(
+      [
+        { char: "修", grade: 5, strokeCount: 10, onYomi: ["シュウ"], kunYomi: ["おさ.める"] },
+        { char: "正", grade: 1, strokeCount: 5, onYomi: ["セイ"], kunYomi: ["ただ.しい"] },
+        { char: "復", grade: 5, strokeCount: 12, onYomi: ["フク"], kunYomi: [] },
+      ],
+      [
+        {
+          id: "p_修正_1",
+          word: "修正",
+          reading: "しゅうせい",
+          targetKanjis: ["修", "正"],
+          sentenceBefore: "資料を",
+          sentenceTarget: "修正",
+          sentenceAfter: "する。",
+          grade: 5,
+          source: "custom",
+        },
+        {
+          id: "p_修復_1",
+          word: "修復",
+          reading: "しゅうふく",
+          targetKanjis: ["修", "復"],
+          sentenceBefore: "壁を",
+          sentenceTarget: "修復",
+          sentenceAfter: "する。",
+          grade: 5,
+          source: "custom",
+        },
+      ],
+      "v1"
+    );
+
+    const now = 1_700_000_000_000;
+    repo.saveReview(
+      {
+        char: "修",
+        due: now - 1000,
+        stability: 1.5,
+        difficulty: 5,
+        elapsedDays: 0,
+        scheduledDays: 1,
+        learningStep: 1,
+        reps: 2,
+        lapses: 1,
+        state: 2,
+        lastReview: now - 5000,
+        updatedAt: now,
+      },
+      {
+        id: crypto.randomUUID(),
+        char: "修",
+        problemId: "p_修正_1",
+        reviewedAt: now,
+        score: 90,
+        passed: true,
+        overridden: false,
+        rating: 3,
+      }
+    );
+
+    const retention = repo.listRetentionRows();
+    expect(retention).toHaveLength(1);
+    expect(retention[0].card.char).toBe("修");
+    expect([...retention[0].sampleWords].sort()).toEqual(["修復", "修正"]);
+    expect(retention[0].passedCount).toBe(1);
+    expect(retention[0].totalReviews).toBe(1);
+
+    const catalog = repo.listKanjiCatalog([5]);
+    expect(catalog.map((c) => c.char)).toEqual(["修", "復"]);
+    expect(catalog[0].card?.char).toBe("修");
+    expect(catalog[0].problemCount).toBe(2);
+    expect(catalog[1].card).toBeNull();
+    expect(catalog[1].problemCount).toBe(1);
+
+    const byChar = repo.findProblemsByChar("修", 5);
+    expect(byChar).toHaveLength(2);
+    expect(byChar.map((p) => p.word).sort()).toEqual(["修復", "修正"]);
   });
 });

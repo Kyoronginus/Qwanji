@@ -154,6 +154,7 @@ export function StudyPage({
             canvasSize,
             refDict,
             mlKitReady,
+            strictness: settings.judgeStrictness,
           })
         )
       );
