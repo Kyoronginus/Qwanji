@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { formatCardState, formatGradeLabel, formatRelativeDue } from "../format";
+import {
+  formatCardState,
+  formatGradeLabel,
+  formatRelativeDue,
+  formatTargetGradesSummary,
+} from "../format";
 
 describe("format helpers", () => {
   it("formatRelativeDue が残り時間を自然な日本語に変換する", () => {
@@ -16,5 +21,13 @@ describe("format helpers", () => {
     expect(formatCardState(2)).toBe("復習");
     expect(formatGradeLabel(4)).toBe("小4");
     expect(formatGradeLabel(8)).toBe("中学・常用");
+  });
+
+  it("選択学年を簡潔な範囲表記にまとめる", () => {
+    expect(formatTargetGradesSummary([1, 2, 3])).toBe("小1〜小3");
+    expect(formatTargetGradesSummary([4, 5, 6, 8])).toBe("小4〜中学常用");
+    expect(formatTargetGradesSummary([1, 2, 3, 4, 5, 6, 8])).toBe("全常用漢字");
+    expect(formatTargetGradesSummary([1, 3, 8])).toBe("小1・小3・中学常用");
+    expect(formatTargetGradesSummary([5])).toBe("小5");
   });
 });

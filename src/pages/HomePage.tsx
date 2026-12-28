@@ -12,10 +12,10 @@ import {
 import { Sidebar } from "../components/Sidebar";
 import type { NavTab } from "../components/Sidebar";
 import { StampBookModal } from "../components/StampBookModal";
-import { formatGradeLabel } from "../core/format";
+import { formatTargetGradesSummary } from "../core/format";
 import type { DailyDrillPlan } from "../core/session";
 import type { ContinuitySummary } from "../core/stamps";
-import type { DrillLoad, GradeProgress } from "../core/types";
+import type { DrillLoad } from "../core/types";
 import type { DashboardSummary } from "../platform/repository";
 import styles from "./HomePage.module.css";
 
@@ -23,7 +23,9 @@ interface HomePageProps {
   now: number;
   summary: DashboardSummary;
   continuity: ContinuitySummary;
-  gradeProgress: GradeProgress[];
+  targetGrades: number[];
+  targetLearnedCount: number;
+  targetTotalCount: number;
   weakCount: number;
   drillLoad: DrillLoad;
   drillPlan: DailyDrillPlan;
@@ -42,7 +44,9 @@ export function HomePage({
   now,
   summary,
   continuity,
-  gradeProgress,
+  targetGrades,
+  targetLearnedCount,
+  targetTotalCount,
   weakCount,
   drillLoad,
   drillPlan,
@@ -78,10 +82,10 @@ export function HomePage({
     Math.round((continuity.todayCount / continuity.dailyGoal) * 100)
   );
 
-  const primaryGrade = gradeProgress[0];
-  const primaryGradePct =
-    primaryGrade && primaryGrade.total > 0
-      ? Math.round((primaryGrade.learned / primaryGrade.total) * 100)
+  const targetGradesLabel = formatTargetGradesSummary(targetGrades);
+  const targetProgressPct =
+    targetTotalCount > 0
+      ? Math.round((targetLearnedCount / targetTotalCount) * 100)
       : 0;
 
   return (
@@ -90,7 +94,6 @@ export function HomePage({
         activeTab="home"
         dueCount={summary.dueCardsCount}
         learnedCount={summary.learnedCardsCount}
-        gradeProgress={gradeProgress}
         now={now}
         onSelectTab={onSelectTab}
       />
@@ -292,15 +295,15 @@ export function HomePage({
             <div className={styles.menuCardBottom}>
               <span className={styles.menuTitle}>新出漢字</span>
               <span className={styles.menuMeta}>
-                {primaryGrade
-                  ? `${formatGradeLabel(primaryGrade.grade)} ・ ${primaryGrade.learned}/${primaryGrade.total}`
+                {targetTotalCount > 0
+                  ? `${targetGradesLabel} ・ ${targetLearnedCount}/${targetTotalCount}`
                   : "5問"}
               </span>
             </div>
             <div className={styles.cardProgressTrack}>
               <div
                 className={styles.cardProgressFill}
-                style={{ width: `${primaryGradePct}%` }}
+                style={{ width: `${targetProgressPct}%` }}
               />
             </div>
           </button>
@@ -335,7 +338,7 @@ export function HomePage({
             </div>
             <div className={styles.menuCardBottom}>
               <span className={styles.menuTitle}>出題範囲</span>
-              <span className={styles.menuMeta}>学年設定</span>
+              <span className={styles.menuMeta}>{targetGradesLabel}</span>
             </div>
           </button>
         </section>

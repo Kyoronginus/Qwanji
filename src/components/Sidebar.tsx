@@ -1,6 +1,5 @@
 import { WORDMARK_SRC } from "../assets/fudemaru";
-import { formatDateDots, formatGradeLabel } from "../core/format";
-import type { GradeProgress } from "../core/types";
+import { formatDateDots } from "../core/format";
 import { IconGrid, IconHome, IconReview, IconSettings } from "./Icons";
 import styles from "./Sidebar.module.css";
 
@@ -10,18 +9,14 @@ interface SidebarProps {
   activeTab: NavTab;
   dueCount: number;
   learnedCount: number;
-  gradeProgress: GradeProgress[];
   now: number;
   onSelectTab: (tab: NavTab) => void;
 }
-
-const GRADE_DOT_COLORS = ["#189848", "#7fa384", "#b4c7b7", "#d5dfd6"];
 
 export function Sidebar({
   activeTab,
   dueCount,
   learnedCount,
-  gradeProgress,
   now,
   onSelectTab,
 }: SidebarProps) {
@@ -87,26 +82,6 @@ export function Sidebar({
             );
           })}
         </nav>
-
-        <div className={styles.gradeSection}>
-          {gradeProgress.map((gp, idx) => (
-            <div key={gp.grade} className={styles.gradeRow}>
-              <span className={styles.gradeName}>
-                <span
-                  className={styles.gradeDot}
-                  style={{
-                    backgroundColor:
-                      GRADE_DOT_COLORS[idx] ?? GRADE_DOT_COLORS[GRADE_DOT_COLORS.length - 1],
-                  }}
-                />
-                {formatGradeLabel(gp.grade)}
-              </span>
-              <span className={styles.gradeStat}>
-                {gp.learned}/{gp.total}
-              </span>
-            </div>
-          ))}
-        </div>
       </div>
 
       <div className={styles.dateFoot}>{formatDateDots(now)}</div>

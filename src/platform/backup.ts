@@ -1,3 +1,4 @@
+import { Capacitor, registerPlugin } from "@capacitor/core";
 import type { AppSettings, KanjiCard, ReviewLog } from "../core/types";
 
 export interface BackupPayload {
@@ -8,19 +9,46 @@ export interface BackupPayload {
   reviewLogs: ReviewLog[];
 }
 
-export function downloadBackupJson(payload: BackupPayload): void {
+export type BackupExportResult =
+  | { method: "share"; fileName: string; cancelled: boolean }
+  | { method: "download"; fileName: string };
+
+interface BackupShareNativePlugin {
+  shareJsonFile(options: {
+    fileName: string;
+    data: string;
+    title?: string;
+  }): Promise<{ fileName: string }>;
+}
+
+const BackupShare = registerPlugin<BackupShareNativePlugin>("BackupShare");
+
+export async function exportBackupJson(
+  payload: BackupPayload
+): Promise<BackupExportResult> {
   const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, "");
-  const blob = new Blob([JSON.stringify(payload, null, 2)], {
-    type: "application/json",
-  });
+  const fileName = `qwanji-backup-${dateStr}.json`;
+  const jsonText = JSON.stringify(payload, null, 2);
+
+  if (Capacitor.isNativePlatform() && Capacitor.getPlatform() === "android") {
+    const res = await BackupShare.shareJsonFile({
+      fileName,
+      data: jsonText,
+      title: "Qwanji 学習履歴バックアップ",
+    });
+    return { method: "share", fileName: res.fileName || fileName, cancelled: false };
+  }
+
+  const blob = new Blob([jsonText], { type: "application/json" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
-  a.download = `qwanji-backup-${dateStr}.json`;
+  a.download = fileName;
   document.body.appendChild(a);
   a.click();
   a.remove();
   URL.revokeObjectURL(url);
+  return { method: "download", fileName };
 }
 
 export function parseBackupJson(rawText: string): BackupPayload {

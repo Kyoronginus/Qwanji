@@ -36,6 +36,48 @@ export function formatGradeLabel(grade: number): string {
   return "中学・常用";
 }
 
+const GRADE_ORDER = [1, 2, 3, 4, 5, 6, 8];
+
+function formatCompactGrade(grade: number): string {
+  return grade >= 1 && grade <= 6 ? `小${grade}` : "中学常用";
+}
+
+/**
+ * 選択中の学年配列を短い範囲表記へまとめる（例: [1,2,3] -> "小1〜小3", [4,5,6,8] -> "小4〜中学常用"）。
+ */
+export function formatTargetGradesSummary(grades: number[]): string {
+  const unique = GRADE_ORDER.filter((g) => grades.includes(g));
+  if (unique.length === 0) return "未選択";
+  if (unique.length === GRADE_ORDER.length) return "全常用漢字";
+
+  const ranges: string[] = [];
+  let startIdx = GRADE_ORDER.indexOf(unique[0]);
+  let prevIdx = startIdx;
+
+  const pushRange = (from: number, to: number) => {
+    if (from === to) {
+      ranges.push(formatCompactGrade(GRADE_ORDER[from]));
+    } else {
+      ranges.push(
+        `${formatCompactGrade(GRADE_ORDER[from])}〜${formatCompactGrade(GRADE_ORDER[to])}`
+      );
+    }
+  };
+
+  for (let i = 1; i < unique.length; i++) {
+    const idx = GRADE_ORDER.indexOf(unique[i]);
+    if (idx === prevIdx + 1) {
+      prevIdx = idx;
+    } else {
+      pushRange(startIdx, prevIdx);
+      startIdx = idx;
+      prevIdx = idx;
+    }
+  }
+  pushRange(startIdx, prevIdx);
+  return ranges.join("・");
+}
+
 export function formatDuration(ms: number): string {
   const totalSec = Math.max(1, Math.round(ms / 1000));
   const min = Math.floor(totalSec / 60);

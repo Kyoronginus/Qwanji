@@ -1,4 +1,5 @@
 import { matchKanji } from "../core/matcher";
+import { filterKanjiCandidates } from "../core/ocr";
 import type { InkPoint, JudgeStrictness, KanjiStrokes, Point } from "../core/types";
 import { isMlKitAvailable, recognizeWithMlKit } from "./recognizer";
 
@@ -40,8 +41,9 @@ export async function judgeKanji(params: {
     }
     
     if (isMlKitAvailable() && mlKitReady) {
-        const candidates = await recognizeWithMlKit(inkStrokes, canvasSize, canvasSize);
-        const top5 = candidates.slice(0, 5);
+        const rawCandidates = await recognizeWithMlKit(inkStrokes, canvasSize, canvasSize);
+        const kanjiCandidates = filterKanjiCandidates(rawCandidates);
+        const top5 = kanjiCandidates.slice(0, 5);
         const idx = top5.findIndex((c)=> c.text === expectedChar);
         const rank = idx === -1 ? -1 : idx + 1;
         const maxRank = strictness === "lenient" ? 3 : 1;
@@ -53,7 +55,7 @@ export async function judgeKanji(params: {
             passed,
             score,
             engine: "mlkit",
-            detail: candText || "候補なし"
+            detail: candText || "漢字候補なし"
         }
     }
 

@@ -5,7 +5,7 @@ import { Sidebar } from "../components/Sidebar";
 import type { NavTab } from "../components/Sidebar";
 import { formatGradeLabel } from "../core/format";
 import type { AppSettings, GradeProgress, JudgeStrictness } from "../core/types";
-import { downloadBackupJson, parseBackupJson } from "../platform/backup";
+import { exportBackupJson, parseBackupJson } from "../platform/backup";
 import type { BackupPayload } from "../platform/backup";
 import styles from "./SettingsPage.module.css";
 
@@ -21,7 +21,6 @@ interface SettingsPageProps {
   settings: AppSettings;
   dueCount: number;
   learnedCount: number;
-  sidebarGradeProgress: GradeProgress[];
   allGradeProgress: GradeProgress[];
   onSelectTab: (tab: NavTab) => void;
   onUpdateSettings: (next: AppSettings) => Promise<void>;
@@ -38,7 +37,6 @@ export function SettingsPage({
   settings,
   dueCount,
   learnedCount,
-  sidebarGradeProgress,
   allGradeProgress,
   onSelectTab,
   onUpdateSettings,
@@ -60,13 +58,26 @@ export function SettingsPage({
     void onUpdateSettings({ ...settings, targetGrades: nextGrades });
   };
 
-  const handleExport = () => {
+  const handleExport = async () => {
     setError(null);
-    const payload = onExportBackup();
-    downloadBackupJson(payload);
-    setStatus(
-      `バックアップを書き出しました（カード ${payload.cards.length}件 / ログ ${payload.reviewLogs.length}件）`
-    );
+    setStatus(null);
+    try {
+      const payload = onExportBackup();
+      const res = await exportBackupJson(payload);
+      if (res.method === "share") {
+        setStatus(
+          res.cancelled
+            ? "バックアップ共有をキャンセルしました。"
+            : `バックアップを共有しました（${res.fileName} / カード ${payload.cards.length}件 / ログ ${payload.reviewLogs.length}件）`
+        );
+      } else {
+        setStatus(
+          `バックアップを書き出しました（カード ${payload.cards.length}件 / ログ ${payload.reviewLogs.length}件）`
+        );
+      }
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
   };
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -104,7 +115,6 @@ export function SettingsPage({
         activeTab="settings"
         dueCount={dueCount}
         learnedCount={learnedCount}
-        gradeProgress={sidebarGradeProgress}
         now={now}
         onSelectTab={onSelectTab}
       />
@@ -294,7 +304,9 @@ export function SettingsPage({
                 <button
                   type="button"
                   className={styles.secondaryButton}
-                  onClick={handleExport}
+                  onClick={() => {
+                    void handleExport();
+                  }}
                 >
                   <IconDownload size={15} />
                   <span>バックアップ書き出し</span>
@@ -312,7 +324,7 @@ export function SettingsPage({
                 <input
                   ref={fileInputRef}
                   type="file"
-                  accept="application/json,.json"
+                  accept=".json,application/json,text/plain"
                   style={{ display: "none" }}
                   onChange={(e) => {
                     void handleFileChange(e);

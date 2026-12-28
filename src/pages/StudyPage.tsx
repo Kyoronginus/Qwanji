@@ -24,7 +24,7 @@ import { vibrateLight, vibrateSuccess } from "../platform/haptics";
 import { judgeKanji } from "../platform/judge";
 import type { JudgeResult } from "../platform/judge";
 import type { SqliteStudyRepository } from "../platform/repository";
-import { saveDbBytes } from "../platform/sqlite";
+import { flushPendingSave, saveDbBytes, scheduleSaveDb } from "../platform/sqlite";
 import styles from "./StudyPage.module.css";
 
 interface StudyPageProps {
@@ -207,10 +207,10 @@ export function StudyPage({
       });
     }
 
-    await saveDbBytes(db);
     const nextSessionItems = [...sessionItems, ...addedItems];
 
     if (index + 1 >= problems.length) {
+      await saveDbBytes(db);
       const passedChars = nextSessionItems.filter((it) => it.passed).length;
       onSessionComplete({
         modeLabel,
@@ -224,6 +224,8 @@ export function StudyPage({
       return;
     }
 
+    // 途中問題では UI 遷移を止めずバックグラウンドでまとめて保存する
+    scheduleSaveDb(db);
     setSessionItems(nextSessionItems);
     setIndex((i) => i + 1);
     setStrokesMap({});
@@ -254,10 +256,14 @@ export function StudyPage({
           aria-label="ホームへ戻る"
           onPointerDown={(e) => {
             e.preventDefault();
+            void flushPendingSave();
             onBackHome();
           }}
           onClick={(e) => {
-            if (e.detail === 0) onBackHome();
+            if (e.detail === 0) {
+              void flushPendingSave();
+              onBackHome();
+            }
           }}
         >
           <IconClose size={20} />

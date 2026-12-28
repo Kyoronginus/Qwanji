@@ -9,14 +9,13 @@ import {
   formatReadings,
 } from "../core/retention";
 import type { CatalogStatus } from "../core/retention";
-import type { GradeProgress, KanjiCatalogItem } from "../core/types";
+import type { KanjiCatalogItem } from "../core/types";
 import styles from "./KanjiIndexPage.module.css";
 
 interface KanjiIndexPageProps {
   now: number;
   dueCount: number;
   learnedCount: number;
-  gradeProgress: GradeProgress[];
   initialGradeGroup?: GradeGroupKey;
   initialChar?: string | null;
   loadCatalog: (grades: number[]) => KanjiCatalogItem[];
@@ -61,7 +60,6 @@ export function KanjiIndexPage({
   now,
   dueCount,
   learnedCount,
-  gradeProgress,
   initialGradeGroup = "g4",
   initialChar = null,
   loadCatalog,
@@ -129,7 +127,6 @@ export function KanjiIndexPage({
         activeTab="kanji"
         dueCount={dueCount}
         learnedCount={learnedCount}
-        gradeProgress={gradeProgress}
         now={now}
         onSelectTab={onSelectTab}
       />

@@ -10,7 +10,7 @@ import {
   formatReadings,
 } from "../core/retention";
 import type { RetentionStage } from "../core/retention";
-import type { GradeProgress, RetentionRow } from "../core/types";
+import type { RetentionRow } from "../core/types";
 import styles from "./RetentionPage.module.css";
 
 interface RetentionPageProps {
@@ -18,7 +18,6 @@ interface RetentionPageProps {
   rows: RetentionRow[];
   dueCount: number;
   learnedCount: number;
-  gradeProgress: GradeProgress[];
   onSelectTab: (tab: NavTab) => void;
   onStartDueReview: () => void;
   onInspectKanji: (char: string, grade: number) => void;
@@ -36,7 +35,6 @@ export function RetentionPage({
   rows,
   dueCount,
   learnedCount,
-  gradeProgress,
   onSelectTab,
   onStartDueReview,
   onInspectKanji,
@@ -65,7 +63,6 @@ export function RetentionPage({
         activeTab="retention"
         dueCount={dueCount}
         learnedCount={learnedCount}
-        gradeProgress={gradeProgress}
         now={now}
         onSelectTab={onSelectTab}
       />

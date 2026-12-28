@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { Database } from "sql.js";
 import type { NavTab } from "./components/Sidebar";
-import { planDailyDrill } from "./core/session";
+import { planDailyDrill, selectDistinctKanjiProblems } from "./core/session";
 import { buildContinuitySummary } from "./core/stamps";
 import type {
   AppSettings,
@@ -21,7 +21,11 @@ import { StudyPage } from "./pages/StudyPage";
 import type { BackupPayload } from "./platform/backup";
 import { ensureJapaneseModel, isMlKitAvailable } from "./platform/recognizer";
 import { SqliteStudyRepository } from "./platform/repository";
-import { openPersistentDatabase, saveDbBytes } from "./platform/sqlite";
+import {
+  flushPendingSave,
+  openPersistentDatabase,
+  saveDbBytes,
+} from "./platform/sqlite";
 
 type View = "home" | "study" | "result" | "settings" | "retention" | "kanji";
 type SessionKind = "daily" | "due" | "weak" | "new" | "random" | "char";
@@ -43,7 +47,6 @@ interface ActiveSession {
 
 const MASTER_VERSION = "joyo-v1";
 const ALL_GRADES = [1, 2, 3, 4, 5, 6, 8];
-const SIDEBAR_GRADES = [4, 5, 6, 8];
 const STAMP_LOOKBACK_DAYS = 90;
 
 function gradeToGroupKey(grade: number): GradeGroupKey {
@@ -120,6 +123,24 @@ export default function App() {
     };
   }, []);
 
+  // アプリがバックグラウンドへ回った際、遅延保存中のSQLiteデータを即座に書き出す
+  useEffect(() => {
+    const flush = () => {
+      void flushPendingSave();
+    };
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "hidden") {
+        flush();
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    window.addEventListener("pagehide", flush);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      window.removeEventListener("pagehide", flush);
+    };
+  }, []);
+
   const loadCatalog = useCallback(
     (grades: number[]) => (core ? core.repo.listKanjiCatalog(grades) : []),
     [core]
@@ -136,12 +157,14 @@ export default function App() {
     return <main style={{ padding: "24px" }}>DB・問題データを読み込み中...</main>;
   }
 
-  const getDailyPlan = (targetCount: number, now: number) =>
-    planDailyDrill({
-      dueProblems: core.repo.findDueProblems(now, targetCount),
-      newProblems: core.repo.findNewProblems(settings.targetGrades, targetCount),
+  const getDailyPlan = (targetCount: number, now: number) => {
+    const poolSize = Math.max(targetCount * 4, 40);
+    return planDailyDrill({
+      dueProblems: core.repo.findDueProblems(now, poolSize),
+      newProblems: core.repo.findNewProblems(settings.targetGrades, poolSize),
       targetCount,
     });
+  };
 
   const launchSession = (
     kind: SessionKind,
@@ -158,15 +181,24 @@ export default function App() {
       modeLabel = "今日のドリル";
     } else if (kind === "due") {
       requestedCount = options?.count ?? 20;
-      problems = core.repo.findDueProblems(now, requestedCount);
+      problems = selectDistinctKanjiProblems(
+        core.repo.findDueProblems(now, Math.max(requestedCount * 4, 40)),
+        requestedCount
+      );
       modeLabel = "復習ドリル";
     } else if (kind === "weak") {
       requestedCount = 10;
-      problems = core.repo.findWeakProblems(requestedCount);
+      problems = selectDistinctKanjiProblems(
+        core.repo.findWeakProblems(requestedCount * 4),
+        requestedCount
+      );
       modeLabel = "よく間違える字";
     } else if (kind === "new") {
       requestedCount = 5;
-      problems = core.repo.findNewProblems(settings.targetGrades, requestedCount);
+      problems = selectDistinctKanjiProblems(
+        core.repo.findNewProblems(settings.targetGrades, requestedCount * 4),
+        requestedCount
+      );
       modeLabel = "新出漢字";
     } else if (kind === "char" && options?.char) {
       targetChar = options.char;
@@ -175,7 +207,10 @@ export default function App() {
       modeLabel = `「${options.char}」の練習`;
     } else {
       requestedCount = 10;
-      problems = core.repo.getRandomProblems(settings.targetGrades, requestedCount);
+      problems = selectDistinctKanjiProblems(
+        core.repo.getRandomProblems(settings.targetGrades, requestedCount * 4),
+        requestedCount
+      );
       modeLabel = "ランダムテスト";
     }
 
@@ -252,9 +287,6 @@ export default function App() {
     settings.dailyGoal
   );
   const allGradeProgress = core.repo.getGradeProgress(ALL_GRADES);
-  const sidebarGradeProgress = allGradeProgress.filter((gp) =>
-    SIDEBAR_GRADES.includes(gp.grade)
-  );
 
   if (view === "study" && activeSession) {
     return (
@@ -301,7 +333,6 @@ export default function App() {
         rows={retentionRows}
         dueCount={summary.dueCardsCount}
         learnedCount={summary.learnedCardsCount}
-        gradeProgress={sidebarGradeProgress}
         onSelectTab={handleSelectTab}
         onStartDueReview={() => {
           launchSession("due", { count: 20 });
@@ -322,7 +353,6 @@ export default function App() {
         now={snapshotAt}
         dueCount={summary.dueCardsCount}
         learnedCount={summary.learnedCardsCount}
-        gradeProgress={sidebarGradeProgress}
         initialGradeGroup={inspectedKanji?.gradeGroup ?? defaultGradeGroup}
         initialChar={inspectedKanji?.char ?? null}
         loadCatalog={loadCatalog}
@@ -341,7 +371,6 @@ export default function App() {
         settings={settings}
         dueCount={summary.dueCardsCount}
         learnedCount={summary.learnedCardsCount}
-        sidebarGradeProgress={sidebarGradeProgress}
         allGradeProgress={allGradeProgress}
         onSelectTab={handleSelectTab}
         onUpdateSettings={handleUpdateSettings}
@@ -354,13 +383,23 @@ export default function App() {
 
   const drillPlan = getDailyPlan(drillLoad, snapshotAt);
   const weakCount = core.repo.countWeakKanji();
+  const targetGradeRows = allGradeProgress.filter((gp) =>
+    settings.targetGrades.includes(gp.grade)
+  );
+  const targetLearnedCount = targetGradeRows.reduce(
+    (sum, gp) => sum + gp.learned,
+    0
+  );
+  const targetTotalCount = targetGradeRows.reduce((sum, gp) => sum + gp.total, 0);
 
   return (
     <HomePage
       now={snapshotAt}
       summary={summary}
       continuity={continuity}
-      gradeProgress={sidebarGradeProgress}
+      targetGrades={settings.targetGrades}
+      targetLearnedCount={targetLearnedCount}
+      targetTotalCount={targetTotalCount}
       weakCount={weakCount}
       drillLoad={drillLoad}
       drillPlan={drillPlan}
