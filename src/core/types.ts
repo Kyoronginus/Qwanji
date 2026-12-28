@@ -62,6 +62,9 @@ export interface ReviewLog {
 }
 
 export type JudgeStrictness = "standard" | "lenient";
+export type ReviewPace = "relaxed" | "balanced" | "strict";
+export type BacklogOrder = "easiest_first" | "oldest_first";
+export type MaxReviewIntervalDays = 90 | 180 | 365;
 
 export interface AppSettings {
   targetGrades: number[];
@@ -70,6 +73,10 @@ export interface AppSettings {
   penOnlyMode: boolean;
   showGuide: boolean;
   judgeStrictness: JudgeStrictness;
+  reviewPace: ReviewPace;
+  fastTrackKnown: boolean;
+  backlogOrder: BacklogOrder;
+  maxReviewIntervalDays: MaxReviewIntervalDays;
 }
 
 export type DrillLoad = 5 | 10 | 20;
@@ -81,14 +88,31 @@ export interface SessionItemResult {
   nextDueLabel: string;
 }
 
+export interface SessionProblemCharResult {
+  char: string;
+  passed: boolean;
+  nextDueLabel?: string;
+}
+
+export interface SessionProblemResult {
+  problemId: string;
+  word: string;
+  reading: string;
+  chars: SessionProblemCharResult[];
+  allPassed: boolean;
+}
+
 export interface SessionSummary {
   modeLabel: string;
   requestedCount: number;
   problemCount: number;
+  passedProblems: number;
   passedChars: number;
   totalChars: number;
   durationMs: number;
+  isTestMode?: boolean;
   items: SessionItemResult[];
+  problemResults: SessionProblemResult[];
 }
 
 export interface GradeProgress {

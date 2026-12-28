@@ -184,6 +184,10 @@ describe("SqliteStudyRepository", () => {
       penOnlyMode: true,
       showGuide: true,
       judgeStrictness: "lenient",
+      reviewPace: "relaxed",
+      fastTrackKnown: false,
+      backlogOrder: "oldest_first",
+      maxReviewIntervalDays: 365,
     });
     expect(repo.loadSettings()).toEqual({
       targetGrades: [4, 5],
@@ -192,6 +196,10 @@ describe("SqliteStudyRepository", () => {
       penOnlyMode: true,
       showGuide: true,
       judgeStrictness: "lenient",
+      reviewPace: "relaxed",
+      fastTrackKnown: false,
+      backlogOrder: "oldest_first",
+      maxReviewIntervalDays: 365,
     });
 
     const now = 1_700_000_000_000;
@@ -318,5 +326,51 @@ describe("SqliteStudyRepository", () => {
     const byChar = repo.findProblemsByChar("修", 5);
     expect(byChar).toHaveLength(2);
     expect(byChar.map((p) => p.word).sort()).toEqual(["修復", "修正"]);
+
+    // 期限超過が浅い字(復)のみの別問題を用意し、並び順切替を確認
+    repo.upsertProblem({
+      id: "p_復_solo",
+      word: "復",
+      reading: "ふく",
+      targetKanjis: ["復"],
+      sentenceBefore: "",
+      sentenceTarget: "復",
+      sentenceAfter: "",
+      grade: 5,
+      source: "custom",
+    });
+    repo.saveReview(
+      {
+        char: "復",
+        due: now - 100, // 修(-1000)より期限超過が浅い
+        stability: 1.5,
+        difficulty: 5,
+        elapsedDays: 0,
+        scheduledDays: 1,
+        learningStep: 0,
+        reps: 1,
+        lapses: 0,
+        state: 2,
+        lastReview: now - 2000,
+        updatedAt: now,
+      },
+      {
+        id: crypto.randomUUID(),
+        char: "復",
+        problemId: "p_復_solo",
+        reviewedAt: now,
+        score: 90,
+        passed: true,
+        overridden: false,
+        rating: 3,
+      }
+    );
+
+    const easiestFirst = repo.findDueProblems(now, 10, "easiest_first");
+    expect(easiestFirst[0].word).toBe("復");
+    expect(easiestFirst[easiestFirst.length - 1].word).toBe("修正");
+
+    const oldestFirst = repo.findDueProblems(now, 10, "oldest_first");
+    expect(oldestFirst[oldestFirst.length - 1].word).toBe("復");
   });
 });

@@ -43,6 +43,7 @@ interface ActiveSession {
   requestedCount: number;
   problems: Problem[];
   targetChar?: string;
+  selectedGrades?: number[];
 }
 
 const MASTER_VERSION = "joyo-v1";
@@ -160,7 +161,11 @@ export default function App() {
   const getDailyPlan = (targetCount: number, now: number) => {
     const poolSize = Math.max(targetCount * 4, 40);
     return planDailyDrill({
-      dueProblems: core.repo.findDueProblems(now, poolSize),
+      dueProblems: core.repo.findDueProblems(
+        now,
+        poolSize,
+        settings.backlogOrder
+      ),
       newProblems: core.repo.findNewProblems(settings.targetGrades, poolSize),
       targetCount,
     });
@@ -168,13 +173,14 @@ export default function App() {
 
   const launchSession = (
     kind: SessionKind,
-    options?: { count?: number; char?: string }
+    options?: { count?: number; char?: string; grades?: number[] }
   ) => {
     const now = Date.now();
     let problems: Problem[] = [];
     let modeLabel = "今日のドリル";
     let requestedCount = options?.count ?? drillLoad;
     let targetChar: string | undefined;
+    let selectedGrades: number[] | undefined;
 
     if (kind === "daily") {
       problems = getDailyPlan(requestedCount, now).problems;
@@ -182,7 +188,11 @@ export default function App() {
     } else if (kind === "due") {
       requestedCount = options?.count ?? 20;
       problems = selectDistinctKanjiProblems(
-        core.repo.findDueProblems(now, Math.max(requestedCount * 4, 40)),
+        core.repo.findDueProblems(
+          now,
+          Math.max(requestedCount * 4, 40),
+          settings.backlogOrder
+        ),
         requestedCount
       );
       modeLabel = "復習ドリル";
@@ -194,9 +204,10 @@ export default function App() {
       );
       modeLabel = "よく間違える字";
     } else if (kind === "new") {
-      requestedCount = 5;
+      selectedGrades = options?.grades ?? settings.targetGrades;
+      requestedCount = options?.count ?? 5;
       problems = selectDistinctKanjiProblems(
-        core.repo.findNewProblems(settings.targetGrades, requestedCount * 4),
+        core.repo.findNewProblems(selectedGrades, Math.max(requestedCount * 4, 20)),
         requestedCount
       );
       modeLabel = "新出漢字";
@@ -206,12 +217,13 @@ export default function App() {
       problems = core.repo.findProblemsByChar(options.char, requestedCount);
       modeLabel = `「${options.char}」の練習`;
     } else {
-      requestedCount = 10;
+      selectedGrades = options?.grades ?? settings.targetGrades;
+      requestedCount = options?.count ?? 10;
       problems = selectDistinctKanjiProblems(
-        core.repo.getRandomProblems(settings.targetGrades, requestedCount * 4),
+        core.repo.getRandomProblems(selectedGrades, Math.max(requestedCount * 4, 40)),
         requestedCount
       );
-      modeLabel = "ランダムテスト";
+      modeLabel = "力だめし";
     }
 
     if (problems.length === 0) return false;
@@ -228,6 +240,7 @@ export default function App() {
       requestedCount: effectiveCount,
       problems,
       targetChar,
+      selectedGrades,
     }));
     setView("study");
     return true;
@@ -300,6 +313,7 @@ export default function App() {
         settings={settings}
         modeLabel={activeSession.modeLabel}
         requestedCount={activeSession.requestedCount}
+        recordSrs={activeSession.kind !== "random"}
         onBackHome={handleReturnHome}
         onSessionComplete={handleSessionComplete}
       />
@@ -316,9 +330,10 @@ export default function App() {
           const started = launchSession(activeSession?.kind ?? "daily", {
             count: lastSummary.requestedCount,
             char: activeSession?.targetChar,
+            grades: activeSession?.selectedGrades,
           });
           if (!started) {
-            launchSession("daily", { count: drillLoad });
+            handleReturnHome();
           }
         }}
       />
@@ -397,6 +412,7 @@ export default function App() {
       now={snapshotAt}
       summary={summary}
       continuity={continuity}
+      allGradeProgress={allGradeProgress}
       targetGrades={settings.targetGrades}
       targetLearnedCount={targetLearnedCount}
       targetTotalCount={targetTotalCount}
@@ -407,8 +423,10 @@ export default function App() {
       onSelectTab={handleSelectTab}
       onStartDailyDrill={() => launchSession("daily")}
       onStartWeakDrill={() => launchSession("weak")}
-      onStartNewDrill={() => launchSession("new")}
-      onStartRandomDrill={() => launchSession("random")}
+      onStartNewDrill={(grades, count) => launchSession("new", { grades, count })}
+      onStartRandomDrill={(grades, count) =>
+        launchSession("random", { grades, count })
+      }
       onOpenFilterSettings={() => handleSelectTab("settings")}
     />
   );

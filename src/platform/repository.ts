@@ -1,15 +1,18 @@
 import type { Database, SqlValue } from "sql.js";
 import type {
     AppSettings,
+    BacklogOrder,
     CardState,
     GradeProgress,
     JudgeStrictness,
     KanjiCard,
     KanjiCatalogItem,
     KanjiMeta,
+    MaxReviewIntervalDays,
     Problem,
     RetentionRow,
     ReviewLog,
+    ReviewPace,
     ReviewRating,
 } from "../core/types";
 import type { StampLogEntry } from "../core/stamps";
@@ -22,6 +25,10 @@ export const DEFAULT_SETTINGS: AppSettings = {
     penOnlyMode: false,
     showGuide: false,
     judgeStrictness: "standard",
+    reviewPace: "balanced",
+    fastTrackKnown: true,
+    backlogOrder: "easiest_first",
+    maxReviewIntervalDays: 180,
 };
 
 export interface DashboardSummary {
@@ -220,7 +227,13 @@ export class SqliteStudyRepository {
         return rows.map((r) => String(r.char));
     }
 
-    findDueProblems(now: number, limit = 20): Problem[] {
+    findDueProblems(
+        now: number,
+        limit = 20,
+        order: BacklogOrder = "easiest_first"
+    ): Problem[] {
+        const orderClause =
+            order === "oldest_first" ? "MIN(c.due) ASC" : "MAX(c.due) DESC";
         const rows = this.queryAll(
             `SELECT p.id, p.word, p.reading, p.sentence_before, p.sentence_target,
               p.sentence_after, p.grade, p.source
@@ -229,7 +242,7 @@ export class SqliteStudyRepository {
        JOIN problems p ON p.id = pk.problem_id
        WHERE c.due <= ?
        GROUP BY p.word
-       ORDER BY MIN(c.due) ASC
+       ORDER BY ${orderClause}
        LIMIT ?`,
             [now, limit]
         );
@@ -423,6 +436,27 @@ export class SqliteStudyRepository {
                     parsed.judgeStrictness === "lenient" || parsed.judgeStrictness === "standard"
                         ? (parsed.judgeStrictness as JudgeStrictness)
                         : DEFAULT_SETTINGS.judgeStrictness,
+                reviewPace:
+                    parsed.reviewPace === "relaxed" ||
+                    parsed.reviewPace === "balanced" ||
+                    parsed.reviewPace === "strict"
+                        ? (parsed.reviewPace as ReviewPace)
+                        : DEFAULT_SETTINGS.reviewPace,
+                fastTrackKnown:
+                    typeof parsed.fastTrackKnown === "boolean"
+                        ? parsed.fastTrackKnown
+                        : DEFAULT_SETTINGS.fastTrackKnown,
+                backlogOrder:
+                    parsed.backlogOrder === "easiest_first" ||
+                    parsed.backlogOrder === "oldest_first"
+                        ? (parsed.backlogOrder as BacklogOrder)
+                        : DEFAULT_SETTINGS.backlogOrder,
+                maxReviewIntervalDays:
+                    parsed.maxReviewIntervalDays === 90 ||
+                    parsed.maxReviewIntervalDays === 180 ||
+                    parsed.maxReviewIntervalDays === 365
+                        ? (parsed.maxReviewIntervalDays as MaxReviewIntervalDays)
+                        : DEFAULT_SETTINGS.maxReviewIntervalDays,
             };
         } catch {
             return { ...DEFAULT_SETTINGS };

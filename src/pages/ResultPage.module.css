@@ -11,7 +11,7 @@
 }
 
 .card {
-  width: min(840px, 100%);
+  width: min(880px, 100%);
   max-height: 100%;
   background-color: var(--color-surface);
   border-radius: 24px;
@@ -41,7 +41,6 @@
 .mascot {
   width: clamp(84px, 14.5dvh, 124px);
   height: clamp(84px, 14.5dvh, 124px);
-  object-fit: contain;
   flex-shrink: 0;
   display: block;
 }
@@ -66,6 +65,11 @@
   font-variant-numeric: tabular-nums;
 }
 
+.testBadge {
+  background-color: var(--color-surface-subtle);
+  color: var(--color-text-secondary);
+}
+
 .title {
   margin: 0;
   font-family: var(--font-round);
@@ -78,7 +82,8 @@
 .statsRow {
   display: flex;
   align-items: center;
-  gap: 18px;
+  flex-wrap: wrap;
+  gap: 16px;
   font-size: 14px;
   color: var(--color-text-secondary);
   font-variant-numeric: tabular-nums;
@@ -95,6 +100,7 @@
 }
 
 .stampBox {
+  min-width: 108px;
   padding: clamp(12px, 1.8dvh, 16px) clamp(16px, 2vw, 24px);
   border-radius: 18px;
   background-color: var(--color-bg);
@@ -123,20 +129,49 @@
   transform: rotate(-5deg);
 }
 
-.stampPending {
+.stampPending,
+.scoreCircle {
   width: clamp(52px, 7.5dvh, 64px);
   height: clamp(52px, 7.5dvh, 64px);
   border-radius: 50%;
-  border: 1.5px dashed var(--color-accent);
-  background-color: rgba(234, 245, 223, 0.6);
-  color: var(--color-accent);
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
-  font-size: 13px;
   font-weight: 700;
   display: flex;
   align-items: center;
   justify-content: center;
+}
+
+.stampPending {
+  border: 1.5px dashed var(--color-accent);
+  background-color: rgba(234, 245, 223, 0.6);
+  color: var(--color-accent);
+  font-size: 13px;
+}
+
+.scoreCircle {
+  font-size: 15px;
+  border: 2px solid var(--color-border);
+  background-color: var(--color-surface);
+  color: var(--color-text);
+}
+
+.scoreHigh {
+  border-color: var(--color-accent);
+  background-color: var(--color-accent-soft);
+  color: var(--color-accent);
+}
+
+.scoreMid {
+  border-color: rgba(24, 60, 40, 0.28);
+  background-color: var(--color-surface);
+  color: var(--color-text);
+}
+
+.scoreLow {
+  border-color: var(--color-danger);
+  background-color: var(--color-danger-soft);
+  color: var(--color-danger);
 }
 
 .stampCaptionDone {
@@ -154,7 +189,7 @@
 .practicedSection {
   flex: 1;
   min-height: 0;
-  padding-top: clamp(14px, 2.4dvh, 24px);
+  padding-top: clamp(14px, 2.4dvh, 22px);
   border-top: 1px solid var(--color-border);
   display: flex;
   flex-direction: column;
@@ -168,98 +203,101 @@
   flex-shrink: 0;
 }
 
-.itemsGrid {
+.wordsGrid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(138px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
   gap: 10px;
   overflow-y: auto;
   min-height: 0;
 }
 
-.itemCard {
+.wordCard {
   border-radius: 14px;
   background-color: #f8faf6;
-  border: 1px solid rgba(24, 60, 40, 0.07);
-  padding: 10px;
+  border: 1px solid rgba(24, 60, 40, 0.08);
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.wordCardPass {
+  border-color: rgba(24, 152, 72, 0.25);
+  background-color: rgba(234, 245, 223, 0.34);
+}
+
+.wordCardFail {
+  border-color: rgba(220, 76, 52, 0.32);
+  background-color: rgba(253, 228, 223, 0.28);
+}
+
+.wordTopRow {
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 10px;
 }
 
-.kanjiTile {
-  position: relative;
-  width: 44px;
-  height: 44px;
-  border-radius: 11px;
-  background-color: var(--color-surface);
-  font-family: var(--font-kanji);
-  font-size: 24px;
-  font-weight: 600;
-  color: var(--color-text);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  overflow: hidden;
-}
-
-.kanjiTile::before,
-.kanjiTile::after {
-  content: "";
-  position: absolute;
-  pointer-events: none;
-}
-
-.kanjiTile::before {
-  left: 0;
-  right: 0;
-  top: 50%;
-  border-top: 1px dashed var(--color-grid);
-}
-
-.kanjiTile::after {
-  top: 0;
-  bottom: 0;
-  left: 50%;
-  border-left: 1px dashed var(--color-grid);
-}
-
-.kanjiTile > span {
-  position: relative;
-  z-index: 1;
-  line-height: 1;
-}
-
-.tilePass {
-  border: 1.5px solid rgba(24, 152, 72, 0.35);
-}
-
-.tileFail {
-  border: 1.5px solid rgba(220, 76, 52, 0.45);
-}
-
-.itemMeta {
+.wordMain {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
   min-width: 0;
 }
 
-.itemStatusPass {
-  font-size: 12px;
-  font-weight: 700;
+.wordText {
+  font-family: var(--font-kanji);
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1.15;
+  letter-spacing: 0.04em;
+  flex-shrink: 0;
+}
+
+.wordCharPass {
   color: var(--color-accent);
 }
 
-.itemStatusFail {
-  font-size: 12px;
-  font-weight: 700;
+.wordCharFail {
   color: var(--color-danger);
 }
 
-.itemNext {
+.wordCharPlain {
+  color: var(--color-text);
+}
+
+.wordReading {
+  font-size: 12px;
+  color: var(--color-text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.wordStatusPass,
+.wordStatusFail {
+  padding: 2px 8px;
+  border-radius: var(--radius-xs);
+  font-size: 11px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.wordStatusPass {
+  background-color: var(--color-accent-soft);
+  color: var(--color-accent);
+}
+
+.wordStatusFail {
+  background-color: var(--color-danger-soft);
+  color: var(--color-danger);
+}
+
+.wordDue {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
   font-size: 11px;
   color: var(--color-muted);
-  margin-top: 2px;
 }
 
 .actions {

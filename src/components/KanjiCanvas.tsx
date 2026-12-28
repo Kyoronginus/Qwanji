@@ -132,6 +132,26 @@ export function KanjiCanvas({
     redraw();
   }, [size, redraw]);
 
+  // 初回のお手本表示で unicode-range 分割フォントが読み込まれた直後に再描画する
+  useEffect(() => {
+    if (!guideChar || typeof document === "undefined" || !("fonts" in document)) {
+      return;
+    }
+    let cancelled = false;
+    const fontSize = Math.round(size * 0.72);
+    document.fonts
+      .load(`400 ${fontSize}px "Klee One"`, guideChar)
+      .then(() => {
+        if (!cancelled) redraw();
+      })
+      .catch(() => {
+        // 読み込み失敗時はフォールバックフォントのまま表示
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [guideChar, size, redraw]);
+
   const getLocalPoint = (
     clientX: number,
     clientY: number,

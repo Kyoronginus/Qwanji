@@ -1,9 +1,11 @@
 import { useState } from "react";
-import { FUDEMARU } from "../assets/fudemaru";
+import { DrillSetupModal } from "../components/DrillSetupModal";
+import type { DrillSetupMode } from "../components/DrillSetupModal";
+import { Fudemaru } from "../components/Fudemaru";
+import type { FudemaruMood } from "../components/Fudemaru";
 import {
   IconArrowRight,
   IconBook,
-  IconCheck,
   IconChevron,
   IconShuffle,
   IconSliders,
@@ -15,7 +17,7 @@ import { StampBookModal } from "../components/StampBookModal";
 import { formatTargetGradesSummary } from "../core/format";
 import type { DailyDrillPlan } from "../core/session";
 import type { ContinuitySummary } from "../core/stamps";
-import type { DrillLoad } from "../core/types";
+import type { DrillLoad, GradeProgress } from "../core/types";
 import type { DashboardSummary } from "../platform/repository";
 import styles from "./HomePage.module.css";
 
@@ -23,6 +25,7 @@ interface HomePageProps {
   now: number;
   summary: DashboardSummary;
   continuity: ContinuitySummary;
+  allGradeProgress: GradeProgress[];
   targetGrades: number[];
   targetLearnedCount: number;
   targetTotalCount: number;
@@ -33,8 +36,8 @@ interface HomePageProps {
   onSelectTab: (tab: NavTab) => void;
   onStartDailyDrill: () => void;
   onStartWeakDrill: () => void;
-  onStartNewDrill: () => void;
-  onStartRandomDrill: () => void;
+  onStartNewDrill: (grades: number[], count: DrillLoad) => void;
+  onStartRandomDrill: (grades: number[], count: DrillLoad) => void;
   onOpenFilterSettings: () => void;
 }
 
@@ -44,6 +47,7 @@ export function HomePage({
   now,
   summary,
   continuity,
+  allGradeProgress,
   targetGrades,
   targetLearnedCount,
   targetTotalCount,
@@ -59,24 +63,20 @@ export function HomePage({
   onOpenFilterSettings,
 }: HomePageProps) {
   const [stampModalOpen, setStampModalOpen] = useState(false);
+  const [setupModalMode, setSetupModalMode] = useState<DrillSetupMode | null>(null);
 
   const isFresh = summary.learnedCardsCount === 0 && continuity.todayCount === 0;
-  const isReviewCleared = !isFresh && summary.dueCardsCount === 0;
 
-  const mascotSrc = isFresh
-    ? FUDEMARU.waving
-    : isReviewCleared
-      ? FUDEMARU.cheering
-      : drillLoad === 20
-        ? FUDEMARU.glasses
-        : FUDEMARU.book;
+  const mascotMood: FudemaruMood = isFresh
+    ? "waving"
+    : drillLoad === 5
+      ? "book"
+      : drillLoad === 10
+        ? "glasses"
+        : "determined";
 
   const heroTitle = isFresh ? "最初のドリル" : "今日のドリル";
   const totalInPlan = drillPlan.problems.length;
-  const reviewPct =
-    totalInPlan > 0 ? Math.round((drillPlan.reviewCount / totalInPlan) * 100) : 0;
-  const newPct =
-    totalInPlan > 0 ? Math.round((drillPlan.newCount / totalInPlan) * 100) : 0;
   const goalPct = Math.min(
     100,
     Math.round((continuity.todayCount / continuity.dailyGoal) * 100)
@@ -164,94 +164,102 @@ export function HomePage({
           </button>
         </section>
 
-        {/* 2. 主役カード：今日のドリル（パターンA・ネタバレなし・フデマル付き） */}
+        {/* 2. 主役カード：練習帳スプレッド（ネタバレなし） */}
         <section className={styles.heroCard} aria-label="今日のドリル">
-          <div className={styles.heroLeft}>
-            <div className={styles.heroHead}>
-              <div className={styles.heroTitleRow}>
-                <h1 className={styles.heroTitle}>{heroTitle}</h1>
-                {isReviewCleared && (
-                  <span className={styles.badgeAccent}>
-                    <IconCheck size={13} />
-                    <span>復習完了</span>
+          {/* 左ページ：練習帳の表紙（見出し・内訳・フデマル） */}
+          <div className={styles.heroCover}>
+            <div className={styles.coverTop}>
+              <h1 className={styles.heroTitle}>{heroTitle}</h1>
+            </div>
+
+            <div className={styles.coverBottom}>
+              <div className={styles.breakdownRow}>
+                <div className={styles.breakdownItem}>
+                  <span className={styles.breakdownLabel}>復習</span>
+                  <span
+                    className={`${styles.breakdownValue} ${
+                      drillPlan.reviewCount > 0 ? styles.breakdownAccent : ""
+                    }`}
+                  >
+                    {drillPlan.reviewCount}
+                    <span className={styles.breakdownUnit}>問</span>
                   </span>
-                )}
-                {drillPlan.reviewCount > 0 && (
-                  <span className={styles.badgeAccent}>
-                    復習 {drillPlan.reviewCount}
+                </div>
+
+                <div className={styles.breakdownDivider} />
+
+                <div className={styles.breakdownItem}>
+                  <span className={styles.breakdownLabel}>新出</span>
+                  <span className={styles.breakdownValue}>
+                    {drillPlan.newCount}
+                    <span className={styles.breakdownUnit}>問</span>
                   </span>
-                )}
-                {drillPlan.newCount > 0 && (
-                  <span className={styles.badgeNeutral}>
-                    新出 {drillPlan.newCount}
-                  </span>
-                )}
+                </div>
+
                 {totalInPlan > 0 && (
-                  <span className={styles.minsText}>
-                    約{drillPlan.estimatedMinutes}分
-                  </span>
+                  <>
+                    <div className={styles.breakdownDivider} />
+                    <div className={styles.breakdownItem}>
+                      <span className={styles.breakdownLabel}>目安</span>
+                      <span className={styles.breakdownValue}>
+                        {drillPlan.estimatedMinutes}
+                        <span className={styles.breakdownUnit}>分</span>
+                      </span>
+                    </div>
+                  </>
                 )}
               </div>
 
-              <div className={styles.ratioTrack} aria-hidden="true">
-                {reviewPct > 0 && (
-                  <div
-                    className={styles.ratioReview}
-                    style={{ width: `${reviewPct}%` }}
-                  />
-                )}
-                {newPct > 0 && (
-                  <div
-                    className={styles.ratioNew}
-                    style={{ width: `${newPct}%` }}
-                  />
-                )}
+              <Fudemaru
+                mood={mascotMood}
+                className={styles.mascotImage}
+                interactive
+              />
+            </div>
+          </div>
+
+          {/* 右ページ：今日の書き取り進捗＋問題数切替＋開始ボタン */}
+          <div className={styles.heroAction}>
+            <div className={styles.goalBlock}>
+              <span className={styles.goalLabel}>今日の書き取り</span>
+              <div className={styles.goalFigure}>
+                {continuity.todayCount}
+                <span className={styles.goalUnit}>/ {continuity.dailyGoal}字</span>
+              </div>
+              <div className={styles.goalTrack} aria-hidden="true">
+                <div
+                  className={styles.goalFill}
+                  style={{ width: `${goalPct}%` }}
+                />
               </div>
             </div>
 
-            <div className={styles.loadControl} role="group" aria-label="問題数">
-              {LOAD_OPTIONS.map((count) => (
-                <button
-                  key={count}
-                  type="button"
-                  className={`${styles.loadButton} ${drillLoad === count ? styles.loadButtonActive : ""}`}
-                  onClick={() => onChangeLoad(count)}
-                >
-                  {count}問
-                </button>
-              ))}
-            </div>
+            <div className={styles.actionStack}>
+              <div className={styles.loadControl} role="group" aria-label="問題数">
+                {LOAD_OPTIONS.map((count) => (
+                  <button
+                    key={count}
+                    type="button"
+                    className={`${styles.loadButton} ${
+                      drillLoad === count ? styles.loadButtonActive : ""
+                    }`}
+                    onClick={() => onChangeLoad(count)}
+                  >
+                    {count}問
+                  </button>
+                ))}
+              </div>
 
-            <div className={styles.heroFooter}>
               <button
                 type="button"
                 className={styles.startButton}
                 disabled={totalInPlan === 0}
                 onClick={onStartDailyDrill}
               >
-                <span>
-                  {totalInPlan > 0 ? `${totalInPlan}問をはじめる` : "問題がありません"}
-                </span>
-                {totalInPlan > 0 && <IconArrowRight size={16} />}
+                <span>{totalInPlan > 0 ? "はじめる" : "問題がありません"}</span>
+                {totalInPlan > 0 && <IconArrowRight size={17} />}
               </button>
-
-              <div className={styles.goalRow}>
-                <span className={styles.goalLabel}>今日の目標</span>
-                <div className={styles.goalTrack}>
-                  <div
-                    className={styles.goalFill}
-                    style={{ width: `${goalPct}%` }}
-                  />
-                </div>
-                <span className={styles.goalValue}>
-                  {continuity.todayCount} / {continuity.dailyGoal}
-                </span>
-              </div>
             </div>
-          </div>
-
-          <div className={styles.heroMascot}>
-            <img src={mascotSrc} alt="フデマル" className={styles.mascotImage} />
           </div>
         </section>
 
@@ -284,7 +292,7 @@ export function HomePage({
           <button
             type="button"
             className={styles.menuCard}
-            onClick={onStartNewDrill}
+            onClick={() => setSetupModalMode("new")}
           >
             <div className={styles.menuCardTop}>
               <span className={`${styles.menuIconBox} ${styles.menuIconAccent}`}>
@@ -296,7 +304,7 @@ export function HomePage({
               <span className={styles.menuTitle}>新出漢字</span>
               <span className={styles.menuMeta}>
                 {targetTotalCount > 0
-                  ? `${targetGradesLabel} ・ ${targetLearnedCount}/${targetTotalCount}`
+                  ? `${targetLearnedCount}/${targetTotalCount}`
                   : "5問"}
               </span>
             </div>
@@ -311,7 +319,7 @@ export function HomePage({
           <button
             type="button"
             className={styles.menuCard}
-            onClick={onStartRandomDrill}
+            onClick={() => setSetupModalMode("random")}
           >
             <div className={styles.menuCardTop}>
               <span className={styles.menuIconBox}>
@@ -320,8 +328,8 @@ export function HomePage({
               <IconChevron size={16} className={styles.menuChevron} />
             </div>
             <div className={styles.menuCardBottom}>
-              <span className={styles.menuTitle}>ランダムテスト</span>
-              <span className={styles.menuMeta}>10問</span>
+              <span className={styles.menuTitle}>力だめし</span>
+              <span className={styles.menuMeta}>範囲選択</span>
             </div>
           </button>
 
@@ -349,6 +357,24 @@ export function HomePage({
           summary={continuity}
           now={now}
           onClose={() => setStampModalOpen(false)}
+        />
+      )}
+
+      {setupModalMode && (
+        <DrillSetupModal
+          mode={setupModalMode}
+          allGradeProgress={allGradeProgress}
+          defaultGrades={targetGrades}
+          onClose={() => setSetupModalMode(null)}
+          onStart={(grades, count) => {
+            const mode = setupModalMode;
+            setSetupModalMode(null);
+            if (mode === "new") {
+              onStartNewDrill(grades, count);
+            } else {
+              onStartRandomDrill(grades, count);
+            }
+          }}
         />
       )}
     </div>

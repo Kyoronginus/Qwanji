@@ -13,11 +13,12 @@
   height: 100%;
   max-width: 1120px;
   margin: 0 auto;
-  padding: clamp(14px, 2.8dvh, 28px) clamp(18px, 2.6vw, 32px);
+  padding: clamp(16px, 3.8dvh, 36px) clamp(18px, 2.6vw, 32px);
   display: flex;
   flex-direction: column;
-  gap: clamp(12px, 2.2dvh, 20px);
-  overflow-y: auto;
+  justify-content: center;
+  gap: clamp(14px, 2.6dvh, 24px);
+  overflow: hidden;
 }
 
 /* 1. Top 10-Day Kanji Stamp Ribbon */
@@ -26,7 +27,7 @@
   border-radius: var(--radius-lg);
   border: 1px solid var(--color-border);
   box-shadow: var(--shadow-xs);
-  padding: clamp(12px, 2.2dvh, 20px) clamp(16px, 2.2vw, 28px);
+  padding: clamp(14px, 2.6dvh, 24px) clamp(16px, 2.2vw, 28px);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -75,11 +76,12 @@
 
 .stampRow {
   flex: 1;
+  min-width: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
-  overflow-x: auto;
+  gap: clamp(3px, 0.6vw, 8px);
+  overflow: hidden;
 }
 
 .stampCell {
@@ -87,19 +89,20 @@
   flex-direction: column;
   align-items: center;
   gap: 5px;
-  flex-shrink: 0;
+  min-width: 0;
+  flex: 0 1 auto;
 }
 
 .todayCircle {
-  width: clamp(36px, 5.6dvh, 48px);
-  height: clamp(36px, 5.6dvh, 48px);
+  width: clamp(30px, min(5.6dvh, 3.6vw), 48px);
+  height: clamp(30px, min(5.6dvh, 3.6vw), 48px);
   border-radius: 50%;
   background-color: rgba(234, 245, 223, 0.8);
   border: 1.5px dashed var(--color-accent);
   color: var(--color-accent);
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
-  font-size: clamp(10px, 1.3dvh, 11px);
+  font-size: clamp(9px, min(1.3dvh, 0.9vw), 11px);
   font-weight: 700;
   display: flex;
   align-items: center;
@@ -107,8 +110,8 @@
 }
 
 .emptyCircle {
-  width: clamp(36px, 5.6dvh, 48px);
-  height: clamp(36px, 5.6dvh, 48px);
+  width: clamp(30px, min(5.6dvh, 3.6vw), 48px);
+  height: clamp(30px, min(5.6dvh, 3.6vw), 48px);
   border-radius: 50%;
   background-color: #f4f6f1;
   border: 1px solid rgba(24, 60, 40, 0.06);
@@ -120,14 +123,14 @@
 }
 
 .hanko {
-  width: clamp(36px, 5.6dvh, 48px);
-  height: clamp(36px, 5.6dvh, 48px);
+  width: clamp(30px, min(5.6dvh, 3.6vw), 48px);
+  height: clamp(30px, min(5.6dvh, 3.6vw), 48px);
   border-radius: 50%;
   border: 1.6px solid var(--color-accent);
   background-color: rgba(24, 152, 72, 0.08);
   color: var(--color-accent);
   font-family: var(--font-mincho);
-  font-size: clamp(17px, 2.6dvh, 22px);
+  font-size: clamp(15px, min(2.6dvh, 1.8vw), 22px);
   font-weight: 700;
   display: flex;
   align-items: center;
@@ -184,123 +187,184 @@
   margin-left: 2px;
 }
 
-/* 2. Center Full-Width Hero Card (flex: 1 + min-height: 0 so it never overflows 16:10 viewports) */
+/* 2. Center Hero Card: Kanji Workbook Spread */
 .heroCard {
   flex: 1;
   min-height: 0;
+  max-height: 344px;
   background-color: var(--color-surface);
   border-radius: var(--radius-xl);
   border: 1px solid var(--color-border);
   box-shadow: var(--shadow-sm);
-  padding: clamp(18px, 3.4dvh, 32px) clamp(22px, 3vw, 36px);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: clamp(20px, 3vw, 40px);
+  overflow: hidden;
+  display: grid;
+  grid-template-columns: 1.24fr 1fr;
 }
 
-.heroLeft {
-  flex: 1;
-  height: 100%;
-  min-width: 0;
+/* Left Page: Tinted Workbook Cover */
+.heroCover {
+  position: relative;
+  background-color: rgba(234, 245, 223, 0.72);
+  border-right: 1px solid rgba(24, 60, 40, 0.08);
+  padding: clamp(20px, 3.4dvh, 32px) clamp(24px, 3vw, 36px);
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  gap: clamp(12px, 2dvh, 24px);
+  overflow: hidden;
 }
 
-.heroHead {
-  display: flex;
-  flex-direction: column;
-  gap: clamp(8px, 1.4dvh, 14px);
-}
-
-.heroTitleRow {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 10px;
+.coverTop {
+  position: relative;
+  z-index: 1;
 }
 
 .heroTitle {
   margin: 0;
   font-family: var(--font-round);
-  font-size: clamp(24px, 3.8dvh, 32px);
-  line-height: 1.1;
+  font-size: clamp(26px, 4.4dvh, 36px);
+  line-height: 1.15;
   font-weight: 700;
-  letter-spacing: -0.01em;
+  letter-spacing: -0.015em;
   color: var(--color-text);
 }
 
-.badgeAccent {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 4px 10px;
-  border-radius: var(--radius-xs);
-  background-color: var(--color-accent-soft);
-  color: var(--color-accent);
-  font-size: 12px;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-}
-
-.badgeNeutral {
-  display: inline-flex;
-  align-items: center;
-  padding: 4px 10px;
-  border-radius: var(--radius-xs);
-  background-color: var(--color-surface-subtle);
-  color: var(--color-text-secondary);
-  font-size: 12px;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-}
-
-.minsText {
-  font-family: var(--font-mono);
-  font-variant-numeric: tabular-nums;
-  font-size: 13px;
-  color: var(--color-muted);
-}
-
-.ratioTrack {
-  max-width: 440px;
-  height: 8px;
-  border-radius: 999px;
-  background-color: var(--color-surface-muted);
-  overflow: hidden;
+.coverBottom {
+  position: relative;
+  z-index: 1;
   display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.breakdownRow {
+  display: flex;
+  align-items: center;
+  gap: clamp(16px, 2.2vw, 28px);
+}
+
+.breakdownItem {
+  display: flex;
+  flex-direction: column;
   gap: 2px;
 }
 
-.ratioReview {
-  height: 100%;
-  background-color: var(--color-accent);
-  border-radius: 999px;
-  transition: width 220ms ease;
+.breakdownLabel {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--color-text-secondary);
 }
 
-.ratioNew {
-  height: 100%;
-  background-color: var(--color-accent-muted);
+.breakdownValue {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: clamp(24px, 3.8dvh, 30px);
+  line-height: 1.15;
+  font-weight: 700;
+  color: var(--color-text);
+}
+
+.breakdownAccent {
+  color: var(--color-accent);
+}
+
+.breakdownUnit {
+  font-family: var(--font-ui);
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--color-text-secondary);
+  margin-left: 2px;
+}
+
+.breakdownDivider {
+  width: 1px;
+  height: clamp(28px, 4.4dvh, 36px);
+  background-color: rgba(24, 60, 40, 0.12);
+}
+
+.mascotImage {
+  width: clamp(104px, 18.5dvh, 148px);
+  height: clamp(104px, 18.5dvh, 148px);
+  display: block;
+  margin-bottom: -10px;
+  margin-right: -6px;
+  flex-shrink: 0;
+}
+
+/* Right Page: Daily Goal Progress + Quiet Switcher + Start CTA */
+.heroAction {
+  background-color: var(--color-surface);
+  padding: clamp(20px, 3.4dvh, 32px) clamp(22px, 2.6vw, 32px);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.goalBlock {
+  display: flex;
+  flex-direction: column;
+  gap: clamp(8px, 1.4dvh, 12px);
+  padding-bottom: clamp(14px, 2.4dvh, 22px);
+  border-bottom: 1px solid rgba(24, 60, 40, 0.08);
+}
+
+.goalLabel {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--color-muted);
+}
+
+.goalFigure {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: clamp(30px, 4.8dvh, 38px);
+  line-height: 1;
+  font-weight: 700;
+  color: var(--color-text);
+}
+
+.goalUnit {
+  font-family: var(--font-ui);
+  font-size: clamp(14px, 2dvh, 16px);
+  font-weight: 500;
+  color: var(--color-muted);
+  margin-left: 6px;
+}
+
+.goalTrack {
+  width: 100%;
+  height: 8px;
   border-radius: 999px;
-  transition: width 220ms ease;
+  background-color: var(--color-sidebar);
+  overflow: hidden;
+  margin-top: 2px;
+}
+
+.goalFill {
+  height: 100%;
+  border-radius: 999px;
+  background-color: var(--color-accent);
+  transition: width 240ms ease;
+}
+
+.actionStack {
+  display: flex;
+  flex-direction: column;
+  gap: clamp(10px, 1.6dvh, 14px);
 }
 
 .loadControl {
-  display: inline-flex;
-  align-items: center;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 4px;
   padding: 4px;
   border-radius: var(--radius-sm);
   background-color: var(--color-surface-muted);
-  border: 1px solid rgba(24, 60, 40, 0.05);
-  width: fit-content;
 }
 
 .loadButton {
-  padding: clamp(6px, 1dvh, 8px) clamp(14px, 1.8vw, 20px);
+  height: clamp(36px, 5.2dvh, 42px);
   border-radius: 9px;
   border: none;
   background: transparent;
@@ -324,28 +388,19 @@
   box-shadow: var(--shadow-xs);
 }
 
-.heroFooter {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 16px;
-  padding-top: clamp(12px, 2dvh, 20px);
-  border-top: 1px solid var(--color-border);
-}
-
 .startButton {
-  height: clamp(44px, 6.2dvh, 52px);
-  padding: 0 clamp(24px, 2.8vw, 36px);
+  width: 100%;
+  height: clamp(46px, 6.6dvh, 54px);
   border-radius: var(--radius-md);
   border: none;
   background-color: var(--color-accent);
   color: #ffffff;
   font-family: var(--font-round);
-  font-size: 15px;
+  font-size: 16px;
   font-weight: 700;
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 10px;
   cursor: pointer;
   transition: background-color 140ms ease, transform 120ms ease;
@@ -356,62 +411,13 @@
 }
 
 .startButton:active:not(:disabled) {
-  transform: scale(0.98);
+  transform: scale(0.985);
 }
 
 .startButton:disabled {
   background-color: var(--color-track);
   color: var(--color-muted);
   cursor: not-allowed;
-}
-
-.goalRow {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.goalLabel {
-  font-size: 12px;
-  color: var(--color-text-secondary);
-}
-
-.goalTrack {
-  width: clamp(96px, 12vw, 144px);
-  height: 8px;
-  border-radius: 999px;
-  background-color: var(--color-track);
-  overflow: hidden;
-}
-
-.goalFill {
-  height: 100%;
-  border-radius: 999px;
-  background-color: var(--color-accent-bright);
-  transition: width 240ms ease;
-}
-
-.goalValue {
-  font-family: var(--font-mono);
-  font-variant-numeric: tabular-nums;
-  font-size: 13px;
-  font-weight: 700;
-  color: var(--color-text);
-}
-
-.heroMascot {
-  width: clamp(132px, 20vw, 220px);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-
-.mascotImage {
-  width: clamp(120px, 23dvh, 192px);
-  height: clamp(120px, 23dvh, 192px);
-  object-fit: contain;
-  display: block;
 }
 
 /* 3. Bottom 4 Subordinate Menu Cards */
@@ -424,7 +430,7 @@
 
 .menuCard {
   position: relative;
-  height: clamp(104px, 17dvh, 144px);
+  height: clamp(104px, 17.5dvh, 144px);
   background-color: var(--color-surface);
   border-radius: var(--radius-lg);
   border: 1px solid var(--color-border);
@@ -545,6 +551,8 @@
 
   .stage {
     height: auto;
+    justify-content: flex-start;
+    overflow: visible;
     padding: 16px;
   }
 
@@ -554,11 +562,13 @@
   }
 
   .heroCard {
-    flex-direction: column;
-    padding: 20px;
+    max-height: none;
+    grid-template-columns: 1fr;
   }
 
-  .heroMascot {
-    display: none;
+  .heroCover {
+    border-right: none;
+    border-bottom: 1px solid rgba(24, 60, 40, 0.08);
+    gap: 20px;
   }
 }

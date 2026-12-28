@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { Database } from "sql.js";
-import { FUDEMARU } from "../assets/fudemaru";
+import { Fudemaru } from "../components/Fudemaru";
+import type { FudemaruMood } from "../components/Fudemaru";
 import {
   IconArrowRight,
   IconCheck,
@@ -18,6 +19,8 @@ import type {
   Point,
   Problem,
   SessionItemResult,
+  SessionProblemCharResult,
+  SessionProblemResult,
   SessionSummary,
 } from "../core/types";
 import { vibrateLight, vibrateSuccess } from "../platform/haptics";
@@ -36,6 +39,7 @@ interface StudyPageProps {
   settings: AppSettings;
   modeLabel: string;
   requestedCount: number;
+  recordSrs?: boolean;
   onBackHome: () => void;
   onSessionComplete: (summary: SessionSummary) => void;
 }
@@ -66,6 +70,7 @@ export function StudyPage({
   settings,
   modeLabel,
   requestedCount,
+  recordSrs = true,
   onBackHome,
   onSessionComplete,
 }: StudyPageProps) {
@@ -80,6 +85,7 @@ export function StudyPage({
   const [overriddenSet, setOverriddenSet] = useState<Record<number, boolean>>({});
   const [duePreviews, setDuePreviews] = useState<string[]>([]);
   const [sessionItems, setSessionItems] = useState<SessionItemResult[]>([]);
+  const [sessionProblems, setSessionProblems] = useState<SessionProblemResult[]>([]);
   const [isJudging, setIsJudging] = useState(false);
 
   const problem = problems[index];
@@ -116,9 +122,9 @@ export function StudyPage({
     ? finalResults.filter((item) => !item.finalPassed).map((item) => item.res.char)
     : [];
 
-  // 判定結果・手動上書きが変わるたびに次回復習間隔をプレビュー計算
+  // 判定結果・手動上書きが変わるたびに次回復習間隔をプレビュー計算（記録対象モードのみ）
   useEffect(() => {
-    if (!results) return;
+    if (!results || !recordSrs) return;
     let cancelled = false;
     const now = Date.now();
 
@@ -126,9 +132,16 @@ export function StudyPage({
       results.map(async (res, pos) => {
         const overridden = Boolean(overriddenSet[pos]);
         const finalPassed = res.passed || overridden;
-        const rating = decideRating(finalPassed, res.score, overridden);
         const prevCard = repo.getCard(res.char);
-        const nextCard = await scheduleKanjiReview(res.char, prevCard, rating, now);
+        const rating = decideRating(finalPassed, res.score, overridden, {
+          isFirstTime: prevCard === null,
+          fastTrackKnown: settings.fastTrackKnown,
+        });
+        const nextCard = await scheduleKanjiReview(res.char, prevCard, rating, now, {
+          reviewPace: settings.reviewPace,
+          maxReviewIntervalDays: settings.maxReviewIntervalDays,
+          enableFuzz: true,
+        });
         return formatRelativeDue(nextCard.due, now);
       })
     ).then((labels) => {
@@ -138,7 +151,15 @@ export function StudyPage({
     return () => {
       cancelled = true;
     };
-  }, [results, overriddenSet, repo]);
+  }, [
+    results,
+    overriddenSet,
+    recordSrs,
+    repo,
+    settings.fastTrackKnown,
+    settings.reviewPace,
+    settings.maxReviewIntervalDays,
+  ]);
 
   // 未記入のまま押した場合もそのまま「未記入（不正解）」として判定・答え合わせへ進む
   const handleJudge = async () => {
@@ -179,54 +200,100 @@ export function StudyPage({
     if (!results) return;
     const now = Date.now();
     const addedItems: SessionItemResult[] = [];
+    const charResults: SessionProblemCharResult[] = [];
 
     for (let pos = 0; pos < results.length; pos++) {
       const res = results[pos];
       const overridden = Boolean(overriddenSet[pos]);
       const finalPassed = res.passed || overridden;
-      const rating = decideRating(finalPassed, res.score, overridden);
-      const prevCard = repo.getCard(res.char);
-      const nextCard = await scheduleKanjiReview(res.char, prevCard, rating, now);
 
-      repo.saveReview(nextCard, {
-        id: crypto.randomUUID(),
-        char: res.char,
-        problemId: problem.id,
-        reviewedAt: now,
-        score: res.score,
-        passed: finalPassed,
-        overridden,
-        rating,
-      });
+      if (recordSrs) {
+        const prevCard = repo.getCard(res.char);
+        const rating = decideRating(finalPassed, res.score, overridden, {
+          isFirstTime: prevCard === null,
+          fastTrackKnown: settings.fastTrackKnown,
+        });
+        const nextCard = await scheduleKanjiReview(res.char, prevCard, rating, now, {
+          reviewPace: settings.reviewPace,
+          maxReviewIntervalDays: settings.maxReviewIntervalDays,
+          enableFuzz: true,
+        });
 
-      addedItems.push({
-        char: res.char,
-        word: problem.word,
-        passed: finalPassed,
-        nextDueLabel: formatRelativeDue(nextCard.due, now),
-      });
+        repo.saveReview(nextCard, {
+          id: crypto.randomUUID(),
+          char: res.char,
+          problemId: problem.id,
+          reviewedAt: now,
+          score: res.score,
+          passed: finalPassed,
+          overridden,
+          rating,
+        });
+
+        const nextDueLabel = formatRelativeDue(nextCard.due, now);
+        addedItems.push({
+          char: res.char,
+          word: problem.word,
+          passed: finalPassed,
+          nextDueLabel,
+        });
+        charResults.push({
+          char: res.char,
+          passed: finalPassed,
+          nextDueLabel,
+        });
+      } else {
+        addedItems.push({
+          char: res.char,
+          word: problem.word,
+          passed: finalPassed,
+          nextDueLabel: "",
+        });
+        charResults.push({
+          char: res.char,
+          passed: finalPassed,
+        });
+      }
     }
 
+    const problemResult: SessionProblemResult = {
+      problemId: problem.id,
+      word: problem.word,
+      reading: problem.reading,
+      chars: charResults,
+      allPassed: charResults.every((ch) => ch.passed),
+    };
+
     const nextSessionItems = [...sessionItems, ...addedItems];
+    const nextSessionProblems = [...sessionProblems, problemResult];
 
     if (index + 1 >= problems.length) {
-      await saveDbBytes(db);
+      if (recordSrs) {
+        await saveDbBytes(db);
+      }
       const passedChars = nextSessionItems.filter((it) => it.passed).length;
+      const passedProblems = nextSessionProblems.filter((p) => p.allPassed).length;
       onSessionComplete({
         modeLabel,
         requestedCount,
         problemCount: problems.length,
+        passedProblems,
         passedChars,
         totalChars: nextSessionItems.length,
         durationMs: now - startedAt,
+        isTestMode: !recordSrs,
         items: nextSessionItems,
+        problemResults: nextSessionProblems,
       });
       return;
     }
 
-    // 途中問題では UI 遷移を止めずバックグラウンドでまとめて保存する
-    scheduleSaveDb(db);
+    // 記録対象モードの途中問題では UI 遷移を止めずバックグラウンドでまとめて保存する
+    if (recordSrs) {
+      scheduleSaveDb(db);
+    }
     setSessionItems(nextSessionItems);
+    setSessionProblems(nextSessionProblems);
     setIndex((i) => i + 1);
     setStrokesMap({});
     setInkMap({});
@@ -236,11 +303,11 @@ export function StudyPage({
     setDuePreviews([]);
   };
 
-  const mascotSrc = !results
-    ? FUDEMARU.glasses
+  const mascotMood: FudemaruMood = !results
+    ? "glasses"
     : allPassed
-      ? FUDEMARU.happy
-      : FUDEMARU.confused;
+      ? "happy"
+      : "sad";
 
   const progressPct = Math.round(
     ((results ? index + 1 : index) / Math.max(1, problems.length)) * 100
@@ -254,16 +321,11 @@ export function StudyPage({
           type="button"
           className={styles.closeButton}
           aria-label="ホームへ戻る"
-          onPointerDown={(e) => {
-            e.preventDefault();
-            void flushPendingSave();
-            onBackHome();
-          }}
-          onClick={(e) => {
-            if (e.detail === 0) {
+          onClick={() => {
+            if (recordSrs) {
               void flushPendingSave();
-              onBackHome();
             }
+            onBackHome();
           }}
         >
           <IconClose size={20} />
@@ -286,10 +348,19 @@ export function StudyPage({
         >
           {/* Prompt Row */}
           <div className={styles.promptRow}>
-            <img src={mascotSrc} alt="フデマル" className={styles.mascot} />
+            <Fudemaru
+              key={`${problem.id}-${mascotMood}`}
+              mood={mascotMood}
+              className={styles.mascot}
+            />
             <section className={styles.promptCard} aria-label="問題文">
               <div className={styles.promptMeta}>
-                {formatGradeLabel(problem.grade)} ・ {isReviewProblem ? "復習" : "新出"}
+                {formatGradeLabel(problem.grade)} ・{" "}
+                {recordSrs
+                  ? isReviewProblem
+                    ? "復習"
+                    : "新出"
+                  : "テスト（記録対象外）"}
               </div>
               <div className={styles.promptSentence}>
                 <span>{problem.sentenceBefore}</span>
@@ -346,20 +417,15 @@ export function StudyPage({
                       item.finalPassed ? (
                         <div className={styles.feedbackInline}>
                           <span className={styles.duePill}>
-                            次回 {duePreviews[pos] ?? "計算中"}
-                            {item.overridden ? "（手動）" : ""}
+                            {recordSrs
+                              ? `次回 ${duePreviews[pos] ?? "計算中"}${item.overridden ? "（手動）" : ""}`
+                              : `正解${item.overridden ? "（手動）" : ""}`}
                           </span>
                           {item.overridden && !item.res.passed && (
                             <button
                               type="button"
                               className={styles.overrideLink}
-                              onPointerDown={(e) => {
-                                e.preventDefault();
-                                toggleOverride(pos);
-                              }}
-                              onClick={(e) => {
-                                if (e.detail === 0) toggleOverride(pos);
-                              }}
+                              onClick={() => toggleOverride(pos)}
                             >
                               取消
                             </button>
@@ -374,13 +440,7 @@ export function StudyPage({
                           <button
                             type="button"
                             className={styles.overrideLink}
-                            onPointerDown={(e) => {
-                              e.preventDefault();
-                              toggleOverride(pos);
-                            }}
-                            onClick={(e) => {
-                              if (e.detail === 0) toggleOverride(pos);
-                            }}
+                            onClick={() => toggleOverride(pos)}
                           >
                             正解扱いにする
                           </button>
@@ -404,13 +464,7 @@ export function StudyPage({
             <button
               type="button"
               className={`${styles.toolButton} ${penOnly ? styles.toolButtonActive : ""}`}
-              onPointerDown={(e) => {
-                e.preventDefault();
-                setPenOnly((v) => !v);
-              }}
-              onClick={(e) => {
-                if (e.detail === 0) setPenOnly((v) => !v);
-              }}
+              onClick={() => setPenOnly((v) => !v)}
             >
               <IconPen size={15} />
               <span>ペン専用</span>
@@ -421,12 +475,8 @@ export function StudyPage({
             type="button"
             className={styles.judgeButton}
             disabled={isJudging}
-            onPointerDown={(e) => {
-              e.preventDefault();
+            onClick={() => {
               void handleJudge();
-            }}
-            onClick={(e) => {
-              if (e.detail === 0) void handleJudge();
             }}
           >
             {isJudging ? "判定中..." : "判定する"}
@@ -449,12 +499,8 @@ export function StudyPage({
           <button
             type="button"
             className={styles.judgeButton}
-            onPointerDown={(e) => {
-              e.preventDefault();
+            onClick={() => {
               void handleSaveAndNext();
-            }}
-            onClick={(e) => {
-              if (e.detail === 0) void handleSaveAndNext();
             }}
           >
             <span>{index + 1 >= problems.length ? "結果を見る" : "次へ進む"}</span>
@@ -481,13 +527,7 @@ export function StudyPage({
             <button
               type="button"
               className={`${styles.guideToggleButton} ${showGuide ? styles.guideToggleActive : ""}`}
-              onPointerDown={(e) => {
-                e.preventDefault();
-                setShowGuide((v) => !v);
-              }}
-              onClick={(e) => {
-                if (e.detail === 0) setShowGuide((v) => !v);
-              }}
+              onClick={() => setShowGuide((v) => !v)}
             >
               <IconEye size={15} />
               <span>薄いお手本</span>
@@ -496,12 +536,8 @@ export function StudyPage({
             <button
               type="button"
               className={styles.dangerNextButton}
-              onPointerDown={(e) => {
-                e.preventDefault();
+              onClick={() => {
                 void handleSaveAndNext();
-              }}
-              onClick={(e) => {
-                if (e.detail === 0) void handleSaveAndNext();
               }}
             >
               {index + 1 >= problems.length ? "結果を見る" : "次へ進む"}
