@@ -1,6 +1,9 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { ReactNode } from "react";
 import type { Database } from "sql.js";
 import type { NavTab } from "./components/Sidebar";
+import { StudyTransitionOverlay } from "./components/StudyTransitionOverlay";
+import type { StudyTransitionVariant } from "./components/StudyTransitionOverlay";
 import { planDailyDrill, selectDistinctKanjiProblems } from "./core/session";
 import { buildContinuitySummary } from "./core/stamps";
 import type {
@@ -50,6 +53,33 @@ interface ActiveSession {
 const MASTER_VERSION = "joyo-v2";
 const ALL_GRADES = [1, 2, 3, 4, 5, 6, 8];
 const STAMP_LOOKBACK_DAYS = 90;
+const LAST_FLY_DATE_KEY = "qwanji_last_fly_date";
+
+function getLocalDateKey(nowMs: number): string {
+  const d = new Date(nowMs);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
+function pickTransitionVariant(nowMs: number): StudyTransitionVariant {
+  const today = getLocalDateKey(nowMs);
+  try {
+    if (localStorage.getItem(LAST_FLY_DATE_KEY) !== today) {
+      localStorage.setItem(LAST_FLY_DATE_KEY, today);
+      return "fly";
+    }
+  } catch {
+    return "fast";
+  }
+  return "fast";
+}
+
+function prefersReducedMotion(): boolean {
+  if (typeof window === "undefined" || !window.matchMedia) return false;
+  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
 
 function gradeToGroupKey(grade: number): GradeGroupKey {
   if (grade === 1) return "g1";
@@ -75,6 +105,20 @@ export default function App() {
   const [snapshotAt, setSnapshotAt] = useState(() => Date.now());
   const [mlKitReady, setMlKitReady] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [transition, setTransition] = useState<{
+    id: number;
+    variant: StudyTransitionVariant;
+  } | null>(null);
+  const pendingCommitRef = useRef<(() => void) | null>(null);
+
+  const handleTransitionMidpoint = useCallback(() => {
+    pendingCommitRef.current?.();
+    pendingCommitRef.current = null;
+  }, []);
+
+  const handleTransitionComplete = useCallback(() => {
+    setTransition(null);
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -178,6 +222,7 @@ export default function App() {
     kind: SessionKind,
     options?: { count?: number; char?: string; grades?: number[] }
   ) => {
+    if (transition) return false;
     const now = Date.now();
     let problems: Problem[] = [];
     let modeLabel = "今日のドリル";
@@ -236,16 +281,29 @@ export default function App() {
         ? Math.min(requestedCount, problems.length)
         : requestedCount;
 
-    setActiveSession((prev) => ({
+    const commit = () => {
+      setActiveSession((prev) => ({
+        id: (prev?.id ?? 0) + 1,
+        kind,
+        modeLabel,
+        requestedCount: effectiveCount,
+        problems,
+        targetChar,
+        selectedGrades,
+      }));
+      setView("study");
+    };
+
+    if (prefersReducedMotion()) {
+      commit();
+      return true;
+    }
+
+    pendingCommitRef.current = commit;
+    setTransition((prev) => ({
       id: (prev?.id ?? 0) + 1,
-      kind,
-      modeLabel,
-      requestedCount: effectiveCount,
-      problems,
-      targetChar,
-      selectedGrades,
+      variant: pickTransitionVariant(now),
     }));
-    setView("study");
     return true;
   };
 
@@ -310,8 +368,10 @@ export default function App() {
   );
   const allGradeProgress = core.repo.getGradeProgress(ALL_GRADES);
 
+  let content: ReactNode;
+
   if (view === "study" && activeSession) {
-    return (
+    content = (
       <StudyPage
         key={activeSession.id}
         db={core.db}
@@ -327,10 +387,8 @@ export default function App() {
         onSessionComplete={handleSessionComplete}
       />
     );
-  }
-
-  if (view === "result" && lastSummary) {
-    return (
+  } else if (view === "result" && lastSummary) {
+    content = (
       <ResultPage
         summary={lastSummary}
         continuity={continuity}
@@ -347,11 +405,9 @@ export default function App() {
         }}
       />
     );
-  }
-
-  if (view === "retention") {
+  } else if (view === "retention") {
     const retentionRows = core.repo.listRetentionRows();
-    return (
+    content = (
       <RetentionPage
         now={snapshotAt}
         rows={retentionRows}
@@ -364,14 +420,12 @@ export default function App() {
         onInspectKanji={handleInspectKanji}
       />
     );
-  }
-
-  if (view === "kanji") {
+  } else if (view === "kanji") {
     const defaultGradeGroup = gradeToGroupKey(settings.targetGrades[0] ?? 4);
     const kanjiKey = inspectedKanji
       ? `${inspectedKanji.gradeGroup}-${inspectedKanji.char ?? "all"}`
       : `default-${defaultGradeGroup}`;
-    return (
+    content = (
       <KanjiIndexPage
         key={kanjiKey}
         now={snapshotAt}
@@ -386,12 +440,10 @@ export default function App() {
         }}
       />
     );
-  }
-
-  if (view === "stats") {
+  } else if (view === "stats") {
     const gradeStats = core.repo.getGradeStudyStats(ALL_GRADES);
     const recentTestSessions = core.repo.listRecentTestSessions(10);
-    return (
+    content = (
       <StatsPage
         now={snapshotAt}
         dueCount={summary.dueCardsCount}
@@ -402,10 +454,8 @@ export default function App() {
         onOpenGrade={handleOpenGrade}
       />
     );
-  }
-
-  if (view === "settings") {
-    return (
+  } else if (view === "settings") {
+    content = (
       <SettingsPage
         now={snapshotAt}
         settings={settings}
@@ -419,40 +469,54 @@ export default function App() {
         onResetHistory={handleResetHistory}
       />
     );
+  } else {
+    const drillPlan = getDailyPlan(drillLoad, snapshotAt);
+    const weakCount = core.repo.countWeakKanji();
+    const targetGradeRows = allGradeProgress.filter((gp) =>
+      settings.targetGrades.includes(gp.grade)
+    );
+    const targetLearnedCount = targetGradeRows.reduce(
+      (sum, gp) => sum + gp.learned,
+      0
+    );
+    const targetTotalCount = targetGradeRows.reduce((sum, gp) => sum + gp.total, 0);
+
+    content = (
+      <HomePage
+        now={snapshotAt}
+        summary={summary}
+        continuity={continuity}
+        allGradeProgress={allGradeProgress}
+        targetGrades={settings.targetGrades}
+        targetLearnedCount={targetLearnedCount}
+        targetTotalCount={targetTotalCount}
+        weakCount={weakCount}
+        drillLoad={drillLoad}
+        drillPlan={drillPlan}
+        onChangeLoad={setDrillLoad}
+        onSelectTab={handleSelectTab}
+        onStartDailyDrill={() => launchSession("daily")}
+        onStartWeakDrill={() => launchSession("weak")}
+        onStartNewDrill={(grades, count) => launchSession("new", { grades, count })}
+        onStartRandomDrill={(grades, count) =>
+          launchSession("random", { grades, count })
+        }
+        onOpenFilterSettings={() => handleSelectTab("settings")}
+      />
+    );
   }
 
-  const drillPlan = getDailyPlan(drillLoad, snapshotAt);
-  const weakCount = core.repo.countWeakKanji();
-  const targetGradeRows = allGradeProgress.filter((gp) =>
-    settings.targetGrades.includes(gp.grade)
-  );
-  const targetLearnedCount = targetGradeRows.reduce(
-    (sum, gp) => sum + gp.learned,
-    0
-  );
-  const targetTotalCount = targetGradeRows.reduce((sum, gp) => sum + gp.total, 0);
-
   return (
-    <HomePage
-      now={snapshotAt}
-      summary={summary}
-      continuity={continuity}
-      allGradeProgress={allGradeProgress}
-      targetGrades={settings.targetGrades}
-      targetLearnedCount={targetLearnedCount}
-      targetTotalCount={targetTotalCount}
-      weakCount={weakCount}
-      drillLoad={drillLoad}
-      drillPlan={drillPlan}
-      onChangeLoad={setDrillLoad}
-      onSelectTab={handleSelectTab}
-      onStartDailyDrill={() => launchSession("daily")}
-      onStartWeakDrill={() => launchSession("weak")}
-      onStartNewDrill={(grades, count) => launchSession("new", { grades, count })}
-      onStartRandomDrill={(grades, count) =>
-        launchSession("random", { grades, count })
-      }
-      onOpenFilterSettings={() => handleSelectTab("settings")}
-    />
+    <>
+      {content}
+      {transition && (
+        <StudyTransitionOverlay
+          key={transition.id}
+          variant={transition.variant}
+          onMidpoint={handleTransitionMidpoint}
+          onComplete={handleTransitionComplete}
+        />
+      )}
+    </>
   );
 }

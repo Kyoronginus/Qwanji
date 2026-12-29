@@ -1,0 +1,173 @@
+.overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  overflow: hidden;
+  pointer-events: all;
+  user-select: none;
+}
+
+.waveLayer {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 140vw;
+  display: flex;
+  transform: translate3d(100vw, 0, 0);
+  will-change: transform;
+}
+
+.waveEdge {
+  width: clamp(72px, 10vw, 136px);
+  height: 100%;
+  flex-shrink: 0;
+}
+
+.waveBody {
+  flex: 1;
+  height: 100%;
+}
+
+.bgGreen {
+  background-color: #189848;
+}
+
+.bgSage {
+  background-color: #eaf5df;
+}
+
+/* 1st start of the day: 案1 (520ms) */
+.waveRimmed {
+  z-index: 2;
+  animation: sweepFly 520ms cubic-bezier(0.65, 0, 0.35, 1) forwards;
+}
+
+.flyerWrap {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  width: clamp(92px, 16dvh, 136px);
+  transform: translate3d(104vw, -50%, 0);
+  z-index: 3;
+  will-change: transform, opacity;
+  animation: flyAcross 520ms cubic-bezier(0.45, 0, 0.35, 1) forwards;
+}
+
+.flyerSvg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.sideWing {
+  transform-origin: 54px 36px;
+  animation: sideFlap 130ms ease-in-out infinite alternate;
+}
+
+.sideTuft {
+  transform-origin: 70px 16px;
+  animation: tuftFlutter 180ms ease-in-out infinite alternate;
+}
+
+/* 2nd+ start of the day: 案D (340ms) */
+.waveSage {
+  z-index: 1;
+  animation: sweepFastSage 340ms cubic-bezier(0.65, 0, 0.35, 1) forwards;
+}
+
+.waveMainFast {
+  z-index: 2;
+  animation: sweepFastMain 340ms cubic-bezier(0.65, 0, 0.35, 1) forwards;
+}
+
+@keyframes sweepFly {
+  0% {
+    transform: translate3d(100vw, 0, 0);
+  }
+  44% {
+    transform: translate3d(-20vw, 0, 0);
+  }
+  56% {
+    transform: translate3d(-20vw, 0, 0);
+  }
+  100% {
+    transform: translate3d(-150vw, 0, 0);
+  }
+}
+
+@keyframes flyAcross {
+  0% {
+    transform: translate3d(104vw, calc(-50% + 18px), 0) rotate(-6deg) scale(0.95);
+    opacity: 0;
+  }
+  12% {
+    opacity: 1;
+  }
+  44% {
+    transform: translate3d(42vw, calc(-50% - 16px), 0) rotate(-2deg) scale(1.04);
+    opacity: 1;
+  }
+  56% {
+    transform: translate3d(34vw, calc(-50% - 14px), 0) rotate(-2deg) scale(1.04);
+    opacity: 1;
+  }
+  88% {
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(-180px, calc(-50% + 10px), 0) rotate(-8deg) scale(0.95);
+    opacity: 0;
+  }
+}
+
+@keyframes sideFlap {
+  from {
+    transform: rotate(-28deg) translateY(-2px);
+  }
+  to {
+    transform: rotate(24deg) translateY(3px);
+  }
+}
+
+@keyframes tuftFlutter {
+  from {
+    transform: rotate(-6deg);
+  }
+  to {
+    transform: rotate(8deg);
+  }
+}
+
+@keyframes sweepFastSage {
+  0% {
+    transform: translate3d(100vw, 0, 0);
+  }
+  45% {
+    transform: translate3d(-20vw, 0, 0);
+  }
+  100% {
+    transform: translate3d(-150vw, 0, 0);
+  }
+}
+
+@keyframes sweepFastMain {
+  0% {
+    transform: translate3d(100vw, 0, 0);
+  }
+  6% {
+    transform: translate3d(100vw, 0, 0);
+  }
+  48% {
+    transform: translate3d(-20vw, 0, 0);
+  }
+  100% {
+    transform: translate3d(-150vw, 0, 0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .overlay {
+    display: none;
+  }
+}
