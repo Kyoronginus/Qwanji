@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Fudemaru } from "../components/Fudemaru";
 import type { FudemaruMood } from "../components/Fudemaru";
 import { IconArrowRight, IconCheck } from "../components/Icons";
@@ -56,7 +57,11 @@ export function ResultPage({
   onBackHome,
   onContinueDrill,
 }: ResultPageProps) {
+  const [expandedCards, setExpandedCards] = useState<Record<number, boolean>>({});
   const isTestMode = Boolean(summary.isTestMode);
+  const hasAnyDefinition = summary.problemResults.some((p) =>
+    Boolean(p.definition)
+  );
   const accuracyPct =
     summary.totalChars > 0
       ? Math.round((summary.passedChars / summary.totalChars) * 100)
@@ -93,7 +98,7 @@ export function ResultPage({
                 {!isTestMode && continuity.todayStamped && <IconCheck size={13} />}
                 <span>
                   {isTestMode
-                    ? "力だめし ・ 定着記録には影響しません"
+                    ? "力だめし ・ 復習スケジュールには影響しません"
                     : continuity.todayStamped
                       ? `今日の目標 ${continuity.todayCount} / ${continuity.dailyGoal} 達成`
                       : `今日の書き取り ${continuity.todayCount} / ${continuity.dailyGoal}`}
@@ -166,17 +171,20 @@ export function ResultPage({
 
         {/* Practiced Compound Words Grid */}
         <section className={styles.practicedSection}>
-          <div className={styles.sectionLabel}>今回出題された熟語</div>
+          <div className={styles.sectionHeader}>
+            <span className={styles.sectionLabel}>今回出題された熟語</span>
+            {hasAnyDefinition && (
+              <span className={styles.sectionHint}>タップで意味を表示</span>
+            )}
+          </div>
           <div className={styles.wordsGrid}>
             {summary.problemResults.map((problem, idx) => {
               const dueText = !isTestMode ? formatDueSummary(problem) : "";
-              return (
-                <div
-                  key={`${problem.problemId}-${idx}`}
-                  className={`${styles.wordCard} ${
-                    problem.allPassed ? styles.wordCardPass : styles.wordCardFail
-                  }`}
-                >
+              const hasDef = Boolean(problem.definition);
+              const isExpanded = Boolean(expandedCards[idx]);
+
+              const content = (
+                <>
                   <div className={styles.wordTopRow}>
                     <div className={styles.wordMain}>
                       <span className={styles.wordText}>
@@ -196,6 +204,44 @@ export function ResultPage({
                   </div>
 
                   {dueText && <div className={styles.wordDue}>{dueText}</div>}
+
+                  {isExpanded && problem.definition && (
+                    <div className={styles.wordDefinition}>
+                      {problem.definition}
+                    </div>
+                  )}
+                </>
+              );
+
+              if (hasDef) {
+                return (
+                  <button
+                    key={`${problem.problemId}-${idx}`}
+                    type="button"
+                    aria-expanded={isExpanded}
+                    className={`${styles.wordCard} ${styles.wordCardInteractive} ${
+                      problem.allPassed ? styles.wordCardPass : styles.wordCardFail
+                    }`}
+                    onClick={() =>
+                      setExpandedCards((prev) => ({
+                        ...prev,
+                        [idx]: !prev[idx],
+                      }))
+                    }
+                  >
+                    {content}
+                  </button>
+                );
+              }
+
+              return (
+                <div
+                  key={`${problem.problemId}-${idx}`}
+                  className={`${styles.wordCard} ${
+                    problem.allPassed ? styles.wordCardPass : styles.wordCardFail
+                  }`}
+                >
+                  {content}
                 </div>
               );
             })}

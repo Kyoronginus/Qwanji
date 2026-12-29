@@ -28,6 +28,7 @@ export interface Problem {
   sentenceBefore: string;
   sentenceTarget: string;
   sentenceAfter: string;
+  definition?: string;
   grade: number;
   source: "tatoeba" | "custom" | "gemini";
 }
@@ -59,6 +60,37 @@ export interface ReviewLog {
   passed: boolean;
   overridden: boolean;
   rating: ReviewRating;
+}
+
+export interface TestLog {
+  id: string;
+  sessionId: string;
+  char: string;
+  problemId: string;
+  testedAt: number;
+  score: number;
+  passed: boolean;
+  overridden: boolean;
+}
+
+export interface GradeStudyStats {
+  grade: number;
+  totalKanji: number;
+  learnedCount: number;
+  masteredCount: number;
+  weakCount: number;
+  reviewAttempts: number;
+  reviewPassed: number;
+  testAttempts: number;
+  testPassed: number;
+}
+
+export interface TestSessionRecord {
+  sessionId: string;
+  testedAt: number;
+  totalChars: number;
+  passedChars: number;
+  grades: number[];
 }
 
 export type JudgeStrictness = "standard" | "lenient";
@@ -98,6 +130,7 @@ export interface SessionProblemResult {
   problemId: string;
   word: string;
   reading: string;
+  definition?: string;
   chars: SessionProblemCharResult[];
   allPassed: boolean;
 }

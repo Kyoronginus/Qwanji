@@ -134,6 +134,51 @@
   font-weight: 700;
 }
 
+.targetHintButton {
+  border: none;
+  border-bottom: 1.5px dashed rgba(24, 152, 72, 0.45);
+  font-family: inherit;
+  font-size: inherit;
+  line-height: inherit;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+.revealedTarget.targetHintButton {
+  background: transparent;
+  padding: 0 2px;
+}
+
+.targetHintButton:hover {
+  border-bottom-color: var(--color-accent);
+}
+
+.hintRow {
+  margin-top: 4px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--color-border);
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--color-text-secondary);
+}
+
+.hintBadge {
+  flex-shrink: 0;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background-color: var(--color-surface-subtle);
+  color: var(--color-muted);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.hintText {
+  color: var(--color-text-secondary);
+}
+
 .charPass {
   color: var(--color-accent);
 }

@@ -31,6 +31,7 @@ describe("SqliteStudyRepository", () => {
       sentenceBefore: "設計書の",
       sentenceTarget: "修正",
       sentenceAfter: "をお願いします。",
+      definition: "誤りや不備をなおして整えること",
       grade: 5,
       source: "custom",
     });
@@ -67,6 +68,7 @@ describe("SqliteStudyRepository", () => {
     expect(dueProblems).toHaveLength(1);
     expect(dueProblems[0].word).toBe("修正");
     expect(dueProblems[0].targetKanjis).toEqual(["修", "正"]);
+    expect(dueProblems[0].definition).toBe("誤りや不備をなおして整えること");
 
     const stats = repo.getCharStats("修");
     expect(stats).toEqual({
@@ -129,6 +131,7 @@ describe("SqliteStudyRepository", () => {
           sentenceBefore: "設計書を",
           sentenceTarget: "修正",
           sentenceAfter: "する。",
+          definition: "誤りや不備をなおして整えること",
           grade: 5,
           source: "tatoeba",
         },
@@ -153,6 +156,7 @@ describe("SqliteStudyRepository", () => {
     const newProblems = repo.findNewProblems([5], 10);
     expect(newProblems).toHaveLength(1);
     expect(newProblems[0].word).toBe("修正");
+    expect(newProblems[0].definition).toBe("誤りや不備をなおして整えること");
   });
 
   it("設定保存・バックアップのエクスポート／インポート・履歴リセットができる", async () => {
@@ -372,5 +376,203 @@ describe("SqliteStudyRepository", () => {
 
     const oldestFirst = repo.findDueProblems(now, 10, "oldest_first");
     expect(oldestFirst[oldestFirst.length - 1].word).toBe("復");
+  });
+
+  it("saveTestLog は SRS を変更せず、統計集計・履歴・バックアップで通常学習と分離される", async () => {
+    const db = await openMemoryDatabase();
+    const repo = new SqliteStudyRepository(db);
+
+    repo.bulkLoadMaster(
+      [
+        { char: "山", grade: 1, strokeCount: 3, onYomi: ["サン"], kunYomi: ["やま"] },
+        { char: "川", grade: 1, strokeCount: 3, onYomi: ["セン"], kunYomi: ["かわ"] },
+        { char: "修", grade: 5, strokeCount: 10, onYomi: ["シュウ"], kunYomi: [] },
+      ],
+      [
+        {
+          id: "p_山川",
+          word: "山川",
+          reading: "やまかわ",
+          targetKanjis: ["山", "川"],
+          sentenceBefore: "",
+          sentenceTarget: "山川",
+          sentenceAfter: "",
+          grade: 1,
+          source: "custom",
+        },
+        {
+          id: "p_修",
+          word: "修",
+          reading: "しゅう",
+          targetKanjis: ["修"],
+          sentenceBefore: "",
+          sentenceTarget: "修",
+          sentenceAfter: "",
+          grade: 5,
+          source: "custom",
+        },
+      ],
+      "v1"
+    );
+
+    const now = 1_700_000_000_000;
+    // 力だめしのみ記録（山: 正解, 川: 不正解）
+    repo.saveTestLog({
+      id: "t1",
+      sessionId: "sess-1",
+      char: "山",
+      problemId: "p_山川",
+      testedAt: now,
+      score: 95,
+      passed: true,
+      overridden: false,
+    });
+    repo.saveTestLog({
+      id: "t2",
+      sessionId: "sess-1",
+      char: "川",
+      problemId: "p_山川",
+      testedAt: now + 1000,
+      score: 30,
+      passed: false,
+      overridden: false,
+    });
+    repo.saveTestLog({
+      id: "t3",
+      sessionId: "sess-2",
+      char: "修",
+      problemId: "p_修",
+      testedAt: now + 10_000,
+      score: 90,
+      passed: true,
+      overridden: false,
+    });
+
+    // SRS テーブルは完全に無傷
+    expect(repo.listCards()).toHaveLength(0);
+    expect(repo.countReviewLogs()).toBe(0);
+
+    // 通常学習で「山」を定着済み、「川」を苦手に登録
+    repo.saveReview(
+      {
+        char: "山",
+        due: now + 30 * 86_400_000,
+        stability: 30,
+        difficulty: 3,
+        elapsedDays: 10,
+        scheduledDays: 30,
+        learningStep: 0,
+        reps: 4,
+        lapses: 0,
+        state: 2,
+        lastReview: now,
+        updatedAt: now,
+      },
+      {
+        id: "r1",
+        char: "山",
+        problemId: "p_山川",
+        reviewedAt: now,
+        score: 98,
+        passed: true,
+        overridden: false,
+        rating: 3,
+      }
+    );
+    repo.saveReview(
+      {
+        char: "川",
+        due: now + 60_000,
+        stability: 1,
+        difficulty: 7,
+        elapsedDays: 0,
+        scheduledDays: 1,
+        learningStep: 0,
+        reps: 2,
+        lapses: 1,
+        state: 3,
+        lastReview: now,
+        updatedAt: now,
+      },
+      {
+        id: "r2",
+        char: "川",
+        problemId: "p_山川",
+        reviewedAt: now,
+        score: 20,
+        passed: false,
+        overridden: false,
+        rating: 1,
+      }
+    );
+
+    const stats = repo.getGradeStudyStats([1, 2, 5]);
+    expect(stats[0]).toEqual({
+      grade: 1,
+      totalKanji: 2,
+      learnedCount: 2,
+      masteredCount: 1,
+      weakCount: 1,
+      reviewAttempts: 2,
+      reviewPassed: 1,
+      testAttempts: 2,
+      testPassed: 1,
+    });
+    expect(stats[1]).toEqual({
+      grade: 2,
+      totalKanji: 0,
+      learnedCount: 0,
+      masteredCount: 0,
+      weakCount: 0,
+      reviewAttempts: 0,
+      reviewPassed: 0,
+      testAttempts: 0,
+      testPassed: 0,
+    });
+    expect(stats[2]).toEqual({
+      grade: 5,
+      totalKanji: 1,
+      learnedCount: 0,
+      masteredCount: 0,
+      weakCount: 0,
+      reviewAttempts: 0,
+      reviewPassed: 0,
+      testAttempts: 1,
+      testPassed: 1,
+    });
+
+    const sessions = repo.listRecentTestSessions(5);
+    expect(sessions).toHaveLength(2);
+    expect(sessions[0]).toEqual({
+      sessionId: "sess-2",
+      testedAt: now + 10_000,
+      totalChars: 1,
+      passedChars: 1,
+      grades: [5],
+    });
+    expect(sessions[1]).toEqual({
+      sessionId: "sess-1",
+      testedAt: now + 1000,
+      totalChars: 2,
+      passedChars: 1,
+      grades: [1],
+    });
+
+    // バックアップで testLogs が保持・リセット・復元される
+    const backup = repo.exportBackup();
+    expect(backup.testLogs).toHaveLength(3);
+
+    repo.resetLearningHistory();
+    expect(repo.listRecentTestSessions(5)).toHaveLength(0);
+
+    // 旧形式バックアップ（testLogs なし）でも例外が出ない
+    const legacyBackup = { ...backup };
+    delete legacyBackup.testLogs;
+    repo.importBackup(legacyBackup);
+    expect(repo.listRecentTestSessions(5)).toHaveLength(0);
+
+    // 新形式バックアップで復元される
+    repo.importBackup(backup);
+    expect(repo.listRecentTestSessions(5)).toHaveLength(2);
   });
 });

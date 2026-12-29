@@ -207,3 +207,13 @@ export function IconUpload(props: IconProps) {
     </SvgIcon>
   );
 }
+
+export function IconChart(props: IconProps) {
+  return (
+    <SvgIcon {...props}>
+      <path d="M4 20V10" />
+      <path d="M12 20V4" />
+      <path d="M20 20v-7" />
+    </SvgIcon>
+  );
+}

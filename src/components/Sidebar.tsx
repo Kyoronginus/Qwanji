@@ -1,9 +1,9 @@
 import { WORDMARK_SRC } from "../assets/fudemaru";
 import { formatDateDots } from "../core/format";
-import { IconGrid, IconHome, IconReview, IconSettings } from "./Icons";
+import { IconChart, IconGrid, IconHome, IconReview, IconSettings } from "./Icons";
 import styles from "./Sidebar.module.css";
 
-export type NavTab = "home" | "retention" | "kanji" | "settings";
+export type NavTab = "home" | "retention" | "kanji" | "stats" | "settings";
 
 interface SidebarProps {
   activeTab: NavTab;
@@ -41,6 +41,7 @@ export function Sidebar({
       icon: IconGrid,
       count: learnedCount,
     },
+    { key: "stats", label: "統計", icon: IconChart },
     { key: "settings", label: "設定", icon: IconSettings },
   ];
 

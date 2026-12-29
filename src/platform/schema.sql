@@ -16,6 +16,7 @@ CREATE TABLE IF NOT EXISTS problems(
   sentence_before TEXT NOT NULL,
   sentence_target TEXT NOT NULL,
   sentence_after  TEXT NOT NULL,
+  definition      TEXT NOT NULL DEFAULT '',
   grade           INTEGER NOT NULL,
   source          TEXT NOT NULL DEFAULT 'tatoeba'
 );
@@ -53,6 +54,17 @@ CREATE TABLE IF NOT EXISTS review_logs(
   rating      INTEGER NOT NULL CHECK (rating IN (1, 2, 3, 4))
 );
 
+CREATE TABLE IF NOT EXISTS test_logs(
+  id         TEXT PRIMARY KEY,
+  session_id TEXT NOT NULL,
+  char       TEXT NOT NULL REFERENCES kanji(char),
+  problem_id TEXT NOT NULL REFERENCES problems(id),
+  tested_at  INTEGER NOT NULL,
+  score      REAL NOT NULL,
+  passed     INTEGER NOT NULL CHECK (passed IN (0, 1)),
+  overridden INTEGER NOT NULL DEFAULT 0 CHECK (overridden IN (0, 1))
+);
+
 CREATE TABLE  IF NOT EXISTS settings(
   key   TEXT PRIMARY KEY,
   value TEXT NOT NULL
@@ -62,3 +74,5 @@ CREATE INDEX IF NOT EXISTS idx_kanji_grade ON kanji(grade);
 CREATE INDEX IF NOT EXISTS idx_problem_kanjis_char ON problem_kanjis(char);
 CREATE INDEX IF NOT EXISTS idx_kanji_cards_due ON kanji_cards(due);
 CREATE INDEX IF NOT EXISTS idx_review_logs_char_time ON review_logs(char, reviewed_at);
+CREATE INDEX IF NOT EXISTS idx_test_logs_time ON test_logs(tested_at);
+CREATE INDEX IF NOT EXISTS idx_test_logs_char ON test_logs(char);

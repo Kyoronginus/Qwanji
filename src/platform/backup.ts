@@ -1,5 +1,5 @@
 import { Capacitor, registerPlugin } from "@capacitor/core";
-import type { AppSettings, KanjiCard, ReviewLog } from "../core/types";
+import type { AppSettings, KanjiCard, ReviewLog, TestLog } from "../core/types";
 
 export interface BackupPayload {
   version: 1;
@@ -7,6 +7,7 @@ export interface BackupPayload {
   settings: AppSettings;
   cards: KanjiCard[];
   reviewLogs: ReviewLog[];
+  testLogs?: TestLog[];
 }
 
 export type BackupExportResult =

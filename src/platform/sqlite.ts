@@ -154,4 +154,12 @@ function runMigrations(db: Database): void {
       `ALTER TABLE kanji_cards ADD COLUMN learning_step INTEGER NOT NULL DEFAULT 0`
     );
   }
+
+  const problemRes = db.exec(`PRAGMA table_info(problems)`);
+  const problemCols = problemRes[0]?.values.map((rows) => String(rows[1])) ?? [];
+  if (!problemCols.includes("definition")) {
+    db.run(
+      `ALTER TABLE problems ADD COLUMN definition TEXT NOT NULL DEFAULT ''`
+    );
+  }
 }

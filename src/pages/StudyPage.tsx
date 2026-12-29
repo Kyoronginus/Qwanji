@@ -76,9 +76,11 @@ export function StudyPage({
 }: StudyPageProps) {
   const viewport = useViewportSize();
   const [startedAt] = useState(() => Date.now());
+  const [testSessionId] = useState(() => crypto.randomUUID());
   const [index, setIndex] = useState(0);
   const [penOnly, setPenOnly] = useState(settings.penOnlyMode);
   const [showGuide, setShowGuide] = useState(settings.showGuide);
+  const [showHint, setShowHint] = useState(false);
   const [strokesMap, setStrokesMap] = useState<Record<number, Point[][]>>({});
   const [inkMap, setInkMap] = useState<Record<number, InkPoint[][]>>({});
   const [results, setResults] = useState<JudgeResult[] | null>(null);
@@ -243,6 +245,16 @@ export function StudyPage({
           nextDueLabel,
         });
       } else {
+        repo.saveTestLog({
+          id: crypto.randomUUID(),
+          sessionId: testSessionId,
+          char: res.char,
+          problemId: problem.id,
+          testedAt: now,
+          score: res.score,
+          passed: finalPassed,
+          overridden,
+        });
         addedItems.push({
           char: res.char,
           word: problem.word,
@@ -260,6 +272,7 @@ export function StudyPage({
       problemId: problem.id,
       word: problem.word,
       reading: problem.reading,
+      definition: problem.definition,
       chars: charResults,
       allPassed: charResults.every((ch) => ch.passed),
     };
@@ -268,9 +281,7 @@ export function StudyPage({
     const nextSessionProblems = [...sessionProblems, problemResult];
 
     if (index + 1 >= problems.length) {
-      if (recordSrs) {
-        await saveDbBytes(db);
-      }
+      await saveDbBytes(db);
       const passedChars = nextSessionItems.filter((it) => it.passed).length;
       const passedProblems = nextSessionProblems.filter((p) => p.allPassed).length;
       onSessionComplete({
@@ -288,16 +299,15 @@ export function StudyPage({
       return;
     }
 
-    // 記録対象モードの途中問題では UI 遷移を止めずバックグラウンドでまとめて保存する
-    if (recordSrs) {
-      scheduleSaveDb(db);
-    }
+    // 途中問題では UI 遷移を止めずバックグラウンドでまとめて保存する
+    scheduleSaveDb(db);
     setSessionItems(nextSessionItems);
     setSessionProblems(nextSessionProblems);
     setIndex((i) => i + 1);
     setStrokesMap({});
     setInkMap({});
     setShowGuide(settings.showGuide);
+    setShowHint(false);
     setResults(null);
     setOverriddenSet({});
     setDuePreviews([]);
@@ -322,9 +332,7 @@ export function StudyPage({
           className={styles.closeButton}
           aria-label="ホームへ戻る"
           onClick={() => {
-            if (recordSrs) {
-              void flushPendingSave();
-            }
+            void flushPendingSave();
             onBackHome();
           }}
         >
@@ -360,12 +368,42 @@ export function StudyPage({
                   ? isReviewProblem
                     ? "復習"
                     : "新出"
-                  : "テスト（記録対象外）"}
+                  : "力だめし（復習対象外）"}
               </div>
               <div className={styles.promptSentence}>
                 <span>{problem.sentenceBefore}</span>
                 {!results ? (
-                  <span className={styles.readingHighlight}>{problem.reading}</span>
+                  problem.definition ? (
+                    <button
+                      type="button"
+                      className={`${styles.readingHighlight} ${styles.targetHintButton}`}
+                      aria-expanded={showHint}
+                      onClick={() => setShowHint((v) => !v)}
+                    >
+                      {problem.reading}
+                    </button>
+                  ) : (
+                    <span className={styles.readingHighlight}>{problem.reading}</span>
+                  )
+                ) : problem.definition ? (
+                  <button
+                    type="button"
+                    className={`${styles.revealedTarget} ${styles.targetHintButton}`}
+                    aria-expanded={showHint}
+                    onClick={() => setShowHint((v) => !v)}
+                  >
+                    {problem.targetKanjis.map((ch, pos) => {
+                      const ok = finalResults?.[pos]?.finalPassed ?? false;
+                      return (
+                        <span
+                          key={`${problem.id}-rev-${pos}`}
+                          className={ok ? styles.charPass : styles.charFail}
+                        >
+                          {ch}
+                        </span>
+                      );
+                    })}
+                  </button>
                 ) : (
                   <span className={styles.revealedTarget}>
                     {problem.targetKanjis.map((ch, pos) => {
@@ -383,6 +421,12 @@ export function StudyPage({
                 )}
                 <span>{problem.sentenceAfter}</span>
               </div>
+              {showHint && problem.definition && (
+                <div className={styles.hintRow}>
+                  <span className={styles.hintBadge}>意味</span>
+                  <span className={styles.hintText}>{problem.definition}</span>
+                </div>
+              )}
             </section>
           </div>
 

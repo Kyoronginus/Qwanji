@@ -23,14 +23,16 @@ interface KanjiIndexPageProps {
   onPracticeChar: (char: string) => void;
 }
 
-export type GradeGroupKey = "g1_3" | "g4" | "g5" | "g6" | "jh";
+export type GradeGroupKey = "g1" | "g2" | "g3" | "g4" | "g5" | "g6" | "jh";
 
 const GRADE_GROUPS: Array<{ key: GradeGroupKey; label: string; grades: number[] }> = [
+  { key: "g1", label: "小1", grades: [1] },
+  { key: "g2", label: "小2", grades: [2] },
+  { key: "g3", label: "小3", grades: [3] },
   { key: "g4", label: "小4", grades: [4] },
   { key: "g5", label: "小5", grades: [5] },
   { key: "g6", label: "小6", grades: [6] },
-  { key: "jh", label: "中学常用", grades: [8] },
-  { key: "g1_3", label: "小1〜3", grades: [1, 2, 3] },
+  { key: "jh", label: "中学", grades: [8] },
 ];
 
 type StatusFilter = "all" | CatalogStatus;

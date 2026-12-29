@@ -112,7 +112,7 @@ export function DrillSetupModal({
             </h2>
             <p className={styles.description}>
               {isRandom
-                ? "復習スケジュールや定着記録には影響しない実力テストです。"
+                ? "復習スケジュールには影響せず、統計の「力だめし」に記録されます。"
                 : "まだ学習していない漢字から出題します。範囲を選んで始めてください。"}
             </p>
           </div>

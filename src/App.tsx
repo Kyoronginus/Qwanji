@@ -17,6 +17,7 @@ import type { GradeGroupKey } from "./pages/KanjiIndexPage";
 import { ResultPage } from "./pages/ResultPage";
 import { RetentionPage } from "./pages/RetentionPage";
 import { SettingsPage } from "./pages/SettingsPage";
+import { StatsPage } from "./pages/StatsPage";
 import { StudyPage } from "./pages/StudyPage";
 import type { BackupPayload } from "./platform/backup";
 import { ensureJapaneseModel, isMlKitAvailable } from "./platform/recognizer";
@@ -27,7 +28,7 @@ import {
   saveDbBytes,
 } from "./platform/sqlite";
 
-type View = "home" | "study" | "result" | "settings" | "retention" | "kanji";
+type View = "home" | "study" | "result" | "settings" | "retention" | "kanji" | "stats";
 type SessionKind = "daily" | "due" | "weak" | "new" | "random" | "char";
 
 interface AppCore {
@@ -46,12 +47,14 @@ interface ActiveSession {
   selectedGrades?: number[];
 }
 
-const MASTER_VERSION = "joyo-v1";
+const MASTER_VERSION = "joyo-v2";
 const ALL_GRADES = [1, 2, 3, 4, 5, 6, 8];
 const STAMP_LOOKBACK_DAYS = 90;
 
 function gradeToGroupKey(grade: number): GradeGroupKey {
-  if (grade >= 1 && grade <= 3) return "g1_3";
+  if (grade === 1) return "g1";
+  if (grade === 2) return "g2";
+  if (grade === 3) return "g3";
   if (grade === 4) return "g4";
   if (grade === 5) return "g5";
   if (grade === 6) return "g6";
@@ -66,7 +69,7 @@ export default function App() {
   const [activeSession, setActiveSession] = useState<ActiveSession | null>(null);
   const [lastSummary, setLastSummary] = useState<SessionSummary | null>(null);
   const [inspectedKanji, setInspectedKanji] = useState<{
-    char: string;
+    char: string | null;
     gradeGroup: GradeGroupKey;
   } | null>(null);
   const [snapshotAt, setSnapshotAt] = useState(() => Date.now());
@@ -269,6 +272,12 @@ export default function App() {
     setView("kanji");
   };
 
+  const handleOpenGrade = (grade: number) => {
+    setInspectedKanji({ char: null, gradeGroup: gradeToGroupKey(grade) });
+    setSnapshotAt(Date.now());
+    setView("kanji");
+  };
+
   const handleUpdateSettings = async (next: AppSettings) => {
     core.repo.saveSettings(next);
     await saveDbBytes(core.db);
@@ -360,7 +369,7 @@ export default function App() {
   if (view === "kanji") {
     const defaultGradeGroup = gradeToGroupKey(settings.targetGrades[0] ?? 4);
     const kanjiKey = inspectedKanji
-      ? `${inspectedKanji.gradeGroup}-${inspectedKanji.char}`
+      ? `${inspectedKanji.gradeGroup}-${inspectedKanji.char ?? "all"}`
       : `default-${defaultGradeGroup}`;
     return (
       <KanjiIndexPage
@@ -375,6 +384,22 @@ export default function App() {
         onPracticeChar={(char) => {
           launchSession("char", { char, count: 5 });
         }}
+      />
+    );
+  }
+
+  if (view === "stats") {
+    const gradeStats = core.repo.getGradeStudyStats(ALL_GRADES);
+    const recentTestSessions = core.repo.listRecentTestSessions(10);
+    return (
+      <StatsPage
+        now={snapshotAt}
+        dueCount={summary.dueCardsCount}
+        learnedCount={summary.learnedCardsCount}
+        gradeStats={gradeStats}
+        recentTestSessions={recentTestSessions}
+        onSelectTab={handleSelectTab}
+        onOpenGrade={handleOpenGrade}
       />
     );
   }

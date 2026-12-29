@@ -4,6 +4,7 @@ import type {
     BacklogOrder,
     CardState,
     GradeProgress,
+    GradeStudyStats,
     JudgeStrictness,
     KanjiCard,
     KanjiCatalogItem,
@@ -14,6 +15,8 @@ import type {
     ReviewLog,
     ReviewPace,
     ReviewRating,
+    TestLog,
+    TestSessionRecord,
 } from "../core/types";
 import type { StampLogEntry } from "../core/stamps";
 import type { BackupPayload } from "./backup";
@@ -110,14 +113,15 @@ export class SqliteStudyRepository {
             this.db.run(
                 `
                 INSERT INTO problems (
-                    id, word, reading, sentence_before, sentence_target, sentence_after, grade, source
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    id, word, reading, sentence_before, sentence_target, sentence_after, definition, grade, source
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                  ON CONFLICT (id) DO UPDATE SET
                     word = excluded.word,
                     reading = excluded.reading,
                     sentence_before = excluded.sentence_before,
                     sentence_target = excluded.sentence_target,
                     sentence_after = excluded.sentence_after,
+                    definition = excluded.definition,
                     grade = excluded.grade,
                     source = excluded.source
                 `,
@@ -128,6 +132,7 @@ export class SqliteStudyRepository {
                     problem.sentenceBefore,
                     problem.sentenceTarget,
                     problem.sentenceAfter,
+                    problem.definition ?? "",
                     problem.grade,
                     problem.source,
                 ]
@@ -196,6 +201,24 @@ export class SqliteStudyRepository {
         })
     }
 
+    saveTestLog(log: TestLog): void {
+        this.db.run(
+            `INSERT INTO test_logs (
+                id, session_id, char, problem_id, tested_at, score, passed, overridden
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+            [
+                log.id,
+                log.sessionId,
+                log.char,
+                log.problemId,
+                log.testedAt,
+                log.score,
+                log.passed ? 1 : 0,
+                log.overridden ? 1 : 0,
+            ]
+        );
+    }
+
     getCard(char: string): KanjiCard | null {
         const rows = this.queryAll(
             `SELECT * FROM kanji_cards WHERE char = ?`,
@@ -227,6 +250,22 @@ export class SqliteStudyRepository {
         return rows.map((r) => String(r.char));
     }
 
+    private mapProblemRow(r: Record<string, SqlValue>): Problem {
+        const id = String(r.id);
+        return {
+            id,
+            word: String(r.word),
+            reading: String(r.reading),
+            targetKanjis: this.getProblemKanjis(id),
+            sentenceBefore: String(r.sentence_before),
+            sentenceTarget: String(r.sentence_target),
+            sentenceAfter: String(r.sentence_after),
+            definition: String(r.definition ?? ""),
+            grade: Number(r.grade),
+            source: String(r.source) as Problem["source"],
+        };
+    }
+
     findDueProblems(
         now: number,
         limit = 20,
@@ -236,7 +275,7 @@ export class SqliteStudyRepository {
             order === "oldest_first" ? "MIN(c.due) ASC" : "MAX(c.due) DESC";
         const rows = this.queryAll(
             `SELECT p.id, p.word, p.reading, p.sentence_before, p.sentence_target,
-              p.sentence_after, p.grade, p.source
+              p.sentence_after, p.definition, p.grade, p.source
        FROM kanji_cards c
        JOIN problem_kanjis pk ON pk.char = c.char
        JOIN problems p ON p.id = pk.problem_id
@@ -247,20 +286,7 @@ export class SqliteStudyRepository {
             [now, limit]
         );
 
-        return rows.map((r) => {
-            const id = String(r.id);
-            return {
-                id,
-                word: String(r.word),
-                reading: String(r.reading),
-                targetKanjis: this.getProblemKanjis(id),
-                sentenceBefore: String(r.sentence_before),
-                sentenceTarget: String(r.sentence_target),
-                sentenceAfter: String(r.sentence_after),
-                grade: Number(r.grade),
-                source: String(r.source) as Problem["source"],
-            };
-        });
+        return rows.map((r) => this.mapProblemRow(r));
     }
 
     getCharStats(char: string): CharStats | null {
@@ -300,7 +326,7 @@ export class SqliteStudyRepository {
         const placeholders = grades.map(() => "?").join(", ");
         const rows = this.queryAll(
             `SELECT p.id, p.word, p.reading, p.sentence_before, p.sentence_target,
-              p.sentence_after, p.grade, p.source
+              p.sentence_after, p.definition, p.grade, p.source
        FROM problems p
        JOIN problem_kanjis pk ON pk.problem_id = p.id
        LEFT JOIN kanji_cards c ON c.char = pk.char
@@ -311,25 +337,12 @@ export class SqliteStudyRepository {
             [...grades, limit]
         );
 
-        return rows.map((r) => {
-            const id = String(r.id);
-            return {
-                id,
-                word: String(r.word),
-                reading: String(r.reading),
-                targetKanjis: this.getProblemKanjis(id),
-                sentenceBefore: String(r.sentence_before),
-                sentenceTarget: String(r.sentence_target),
-                sentenceAfter: String(r.sentence_after),
-                grade: Number(r.grade),
-                source: String(r.source) as Problem["source"],
-            };
-        });
+        return rows.map((r) => this.mapProblemRow(r));
     }
 
     getAllProblems(limit = 50): Problem[] {
         const rows = this.queryAll(
-            `SELECT id, word, reading, sentence_before, sentence_target, sentence_after, grade, source 
+            `SELECT id, word, reading, sentence_before, sentence_target, sentence_after, definition, grade, source 
             FROM problems
             GROUP BY word
             ORDER BY grade ASC, RANDOM()
@@ -337,20 +350,7 @@ export class SqliteStudyRepository {
             [limit]
         );
 
-        return rows.map((r) => {
-            const id = String(r.id);
-            return {
-                id,
-                word: String(r.word),
-                reading: String(r.reading),
-                targetKanjis: this.getProblemKanjis(id),
-                sentenceBefore: String(r.sentence_before),
-                sentenceTarget: String(r.sentence_target),
-                sentenceAfter: String(r.sentence_after),
-                grade: Number(r.grade),
-                source: String(r.source) as Problem["source"],
-            };
-        });
+        return rows.map((r) => this.mapProblemRow(r));
     }
 
     getSetting(key: string): string | null {
@@ -373,14 +373,15 @@ export class SqliteStudyRepository {
             for (const p of problems) {
                 this.db.run(
                     `INSERT INTO problems (
-             id, word, reading, sentence_before, sentence_target, sentence_after, grade, source
-           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+             id, word, reading, sentence_before, sentence_target, sentence_after, definition, grade, source
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
            ON CONFLICT(id) DO UPDATE SET
              word = excluded.word,
              reading = excluded.reading,
              sentence_before = excluded.sentence_before,
              sentence_target = excluded.sentence_target,
              sentence_after = excluded.sentence_after,
+             definition = excluded.definition,
              grade = excluded.grade,
              source = excluded.source`,
                     [
@@ -390,6 +391,7 @@ export class SqliteStudyRepository {
                         p.sentenceBefore,
                         p.sentenceTarget,
                         p.sentenceAfter,
+                        p.definition ?? "",
                         p.grade,
                         p.source,
                     ]
@@ -527,7 +529,7 @@ export class SqliteStudyRepository {
         const placeholders = grades.map(() => "?").join(", ");
         const rows = this.queryAll(
             `SELECT id, word, reading, sentence_before, sentence_target,
-                    sentence_after, grade, source
+                    sentence_after, definition, grade, source
              FROM problems
              WHERE grade IN (${placeholders})
              GROUP BY word
@@ -535,20 +537,7 @@ export class SqliteStudyRepository {
              LIMIT ?`,
             [...grades, limit]
         );
-        return rows.map((r) => {
-            const id = String(r.id);
-            return {
-                id,
-                word: String(r.word),
-                reading: String(r.reading),
-                targetKanjis: this.getProblemKanjis(id),
-                sentenceBefore: String(r.sentence_before),
-                sentenceTarget: String(r.sentence_target),
-                sentenceAfter: String(r.sentence_after),
-                grade: Number(r.grade),
-                source: String(r.source) as Problem["source"],
-            };
-        });
+        return rows.map((r) => this.mapProblemRow(r));
     }
 
     listStampLogs(sinceMs: number): StampLogEntry[] {
@@ -594,6 +583,100 @@ export class SqliteStudyRepository {
         );
     }
 
+    getGradeStudyStats(grades: number[] = [1, 2, 3, 4, 5, 6, 8]): GradeStudyStats[] {
+        if (grades.length === 0) return [];
+        const placeholders = grades.map(() => "?").join(", ");
+        const rows = this.queryAll(
+            `SELECT
+               k.grade AS grade,
+               COUNT(*) AS total_kanji,
+               COUNT(c.char) AS learned_count,
+               SUM(CASE WHEN c.state = 2 AND c.scheduled_days >= 21 THEN 1 ELSE 0 END) AS mastered_count,
+               SUM(CASE WHEN c.lapses > 0 AND (
+                 c.state = 3 OR (
+                   COALESCE(r.review_attempts, 0) > 0
+                   AND CAST(COALESCE(r.review_passed, 0) AS REAL) / r.review_attempts < 0.7
+                 )
+               ) THEN 1 ELSE 0 END) AS weak_count,
+               COALESCE(SUM(r.review_attempts), 0) AS review_attempts,
+               COALESCE(SUM(r.review_passed), 0) AS review_passed,
+               COALESCE(SUM(t.test_attempts), 0) AS test_attempts,
+               COALESCE(SUM(t.test_passed), 0) AS test_passed
+             FROM kanji k
+             LEFT JOIN kanji_cards c ON c.char = k.char
+             LEFT JOIN (
+               SELECT char, COUNT(*) AS review_attempts, SUM(passed) AS review_passed
+               FROM review_logs
+               GROUP BY char
+             ) r ON r.char = k.char
+             LEFT JOIN (
+               SELECT char, COUNT(*) AS test_attempts, SUM(passed) AS test_passed
+               FROM test_logs
+               GROUP BY char
+             ) t ON t.char = k.char
+             WHERE k.grade IN (${placeholders})
+             GROUP BY k.grade
+             ORDER BY k.grade ASC`,
+            grades
+        );
+        const byGrade = new Map<number, GradeStudyStats>();
+        for (const r of rows) {
+            const grade = Number(r.grade);
+            byGrade.set(grade, {
+                grade,
+                totalKanji: Number(r.total_kanji ?? 0),
+                learnedCount: Number(r.learned_count ?? 0),
+                masteredCount: Number(r.mastered_count ?? 0),
+                weakCount: Number(r.weak_count ?? 0),
+                reviewAttempts: Number(r.review_attempts ?? 0),
+                reviewPassed: Number(r.review_passed ?? 0),
+                testAttempts: Number(r.test_attempts ?? 0),
+                testPassed: Number(r.test_passed ?? 0),
+            });
+        }
+        return grades.map(
+            (grade) =>
+                byGrade.get(grade) ?? {
+                    grade,
+                    totalKanji: 0,
+                    learnedCount: 0,
+                    masteredCount: 0,
+                    weakCount: 0,
+                    reviewAttempts: 0,
+                    reviewPassed: 0,
+                    testAttempts: 0,
+                    testPassed: 0,
+                }
+        );
+    }
+
+    listRecentTestSessions(limit = 10): TestSessionRecord[] {
+        const rows = this.queryAll(
+            `SELECT
+               t.session_id AS session_id,
+               MAX(t.tested_at) AS tested_at,
+               COUNT(*) AS total_chars,
+               SUM(t.passed) AS passed_chars,
+               GROUP_CONCAT(DISTINCT k.grade) AS grades_csv
+             FROM test_logs t
+             JOIN kanji k ON k.char = t.char
+             GROUP BY t.session_id
+             ORDER BY MAX(t.tested_at) DESC
+             LIMIT ?`,
+            [limit]
+        );
+        return rows.map((r) => ({
+            sessionId: String(r.session_id),
+            testedAt: Number(r.tested_at),
+            totalChars: Number(r.total_chars ?? 0),
+            passedChars: Number(r.passed_chars ?? 0),
+            grades: this.splitCsv(r.grades_csv)
+                .map((s) => Number(s))
+                .filter((n) => Number.isFinite(n))
+                .sort((a, b) => a - b),
+        }));
+    }
+
     countWeakKanji(): number {
         const rows = this.queryAll(
             `SELECT COUNT(*) AS cnt FROM kanji_cards WHERE lapses > 0`
@@ -604,7 +687,7 @@ export class SqliteStudyRepository {
     findWeakProblems(limit = 10): Problem[] {
         const rows = this.queryAll(
             `SELECT p.id, p.word, p.reading, p.sentence_before, p.sentence_target,
-                    p.sentence_after, p.grade, p.source
+                    p.sentence_after, p.definition, p.grade, p.source
              FROM kanji_cards c
              JOIN problem_kanjis pk ON pk.char = c.char
              JOIN problems p ON p.id = pk.problem_id
@@ -614,26 +697,13 @@ export class SqliteStudyRepository {
              LIMIT ?`,
             [limit]
         );
-        return rows.map((r) => {
-            const id = String(r.id);
-            return {
-                id,
-                word: String(r.word),
-                reading: String(r.reading),
-                targetKanjis: this.getProblemKanjis(id),
-                sentenceBefore: String(r.sentence_before),
-                sentenceTarget: String(r.sentence_target),
-                sentenceAfter: String(r.sentence_after),
-                grade: Number(r.grade),
-                source: String(r.source) as Problem["source"],
-            };
-        });
+        return rows.map((r) => this.mapProblemRow(r));
     }
 
     findProblemsByChar(char: string, limit = 5): Problem[] {
         const rows = this.queryAll(
             `SELECT p.id, p.word, p.reading, p.sentence_before, p.sentence_target,
-                    p.sentence_after, p.grade, p.source
+                    p.sentence_after, p.definition, p.grade, p.source
              FROM problem_kanjis pk
              JOIN problems p ON p.id = pk.problem_id
              WHERE pk.char = ?
@@ -642,20 +712,7 @@ export class SqliteStudyRepository {
              LIMIT ?`,
             [char, limit]
         );
-        return rows.map((r) => {
-            const id = String(r.id);
-            return {
-                id,
-                word: String(r.word),
-                reading: String(r.reading),
-                targetKanjis: this.getProblemKanjis(id),
-                sentenceBefore: String(r.sentence_before),
-                sentenceTarget: String(r.sentence_target),
-                sentenceAfter: String(r.sentence_after),
-                grade: Number(r.grade),
-                source: String(r.source) as Problem["source"],
-            };
-        });
+        return rows.map((r) => this.mapProblemRow(r));
     }
 
     private splitCsv(raw: SqlValue): string[] {
@@ -810,12 +867,27 @@ export class SqliteStudyRepository {
             rating: Number(r.rating) as ReviewRating,
         }));
 
+        const testLogRows = this.queryAll(
+            `SELECT * FROM test_logs ORDER BY tested_at ASC`
+        );
+        const testLogs: TestLog[] = testLogRows.map((r) => ({
+            id: String(r.id),
+            sessionId: String(r.session_id),
+            char: String(r.char),
+            problemId: String(r.problem_id),
+            testedAt: Number(r.tested_at),
+            score: Number(r.score),
+            passed: Number(r.passed) === 1,
+            overridden: Number(r.overridden) === 1,
+        }));
+
         return {
             version: 1,
             exportedAt: new Date().toISOString(),
             settings: this.loadSettings(),
             cards,
             reviewLogs,
+            testLogs,
         };
     }
 
@@ -893,6 +965,29 @@ export class SqliteStudyRepository {
                 );
                 importedLogs++;
             }
+
+            if (Array.isArray(payload.testLogs)) {
+                for (const tlog of payload.testLogs) {
+                    if (!existingKanji.has(tlog.char) || !existingProblems.has(tlog.problemId)) {
+                        continue;
+                    }
+                    this.db.run(
+                        `INSERT OR IGNORE INTO test_logs (
+                           id, session_id, char, problem_id, tested_at, score, passed, overridden
+                         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+                        [
+                            tlog.id,
+                            tlog.sessionId,
+                            tlog.char,
+                            tlog.problemId,
+                            tlog.testedAt,
+                            tlog.score,
+                            tlog.passed ? 1 : 0,
+                            tlog.overridden ? 1 : 0,
+                        ]
+                    );
+                }
+            }
         });
 
         return { importedCards, importedLogs };
@@ -901,6 +996,7 @@ export class SqliteStudyRepository {
     resetLearningHistory(): void {
         this.runInTransaction(() => {
             this.db.run(`DELETE FROM review_logs`);
+            this.db.run(`DELETE FROM test_logs`);
             this.db.run(`DELETE FROM kanji_cards`);
         });
     }
