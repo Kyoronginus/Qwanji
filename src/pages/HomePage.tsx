@@ -76,7 +76,7 @@ export function HomePage({
         ? "glasses"
         : "determined";
 
-  const heroTitle = isFresh ? "最初のドリル" : "今日のドリル";
+  const heroTitle = isFresh ? "最初の学習" : "今日の学習";
   const totalInPlan = drillPlan.problems.length;
   const goalPct = Math.min(
     100,
@@ -166,7 +166,7 @@ export function HomePage({
         </section>
 
         {/* 2. 主役カード：練習帳スプレッド（ネタバレなし） */}
-        <section className={styles.heroCard} aria-label="今日のドリル">
+        <section className={styles.heroCard} aria-label="今日の学習">
           {/* 左ページ：練習帳の表紙（見出し・内訳・フデマル） */}
           <div className={styles.heroCover}>
             <div className={styles.coverTop}>

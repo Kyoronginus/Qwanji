@@ -43,7 +43,7 @@
   gap: 2px;
   padding: 4px;
   border-radius: var(--radius-sm);
-  background-color: #eaefe4;
+  background-color: var(--color-surface-muted);
 }
 
 .modeTab {
@@ -79,7 +79,7 @@
 
 .kpiCard {
   background-color: var(--color-surface);
-  border: 1px solid var(--color-border);
+  border: none;
   border-radius: 18px;
   box-shadow: var(--shadow-xs);
   padding: clamp(12px, 2dvh, 18px) clamp(14px, 1.8vw, 22px);
@@ -127,7 +127,7 @@
   min-height: 0;
   background-color: var(--color-surface);
   border-radius: var(--radius-lg);
-  border: 1px solid var(--color-border);
+  border: none;
   box-shadow: var(--shadow-xs);
   display: flex;
   flex-direction: column;
@@ -196,7 +196,7 @@
 
 .studyHead {
   height: 36px;
-  background-color: #fafbf9;
+  background-color: var(--color-surface);
   border-bottom: 1px solid var(--color-border);
   font-size: 11px;
   font-weight: 500;
@@ -214,7 +214,7 @@
   width: 100%;
   min-height: clamp(46px, 6.8dvh, 58px);
   border: none;
-  border-bottom: 1px solid rgba(24, 60, 40, 0.06);
+  border-bottom: 1px solid var(--color-border);
   background: transparent;
   text-align: left;
   cursor: pointer;
@@ -222,7 +222,7 @@
 }
 
 .studyRow:hover {
-  background-color: rgba(246, 248, 244, 0.85);
+  background-color: var(--color-surface-subtle);
 }
 
 .studyRow:last-child {
@@ -322,7 +322,7 @@
 .chevronCol {
   display: flex;
   justify-content: flex-end;
-  color: #9aaea1;
+  color: var(--color-muted);
 }
 
 /* Test Mode Split */
@@ -341,7 +341,7 @@
   grid-template-columns: 92px minmax(0, 1fr) 52px 72px;
   align-items: center;
   gap: 12px;
-  border-bottom: 1px solid rgba(24, 60, 40, 0.06);
+  border-bottom: 1px solid var(--color-border);
 }
 
 .testGradeRow:last-child {
@@ -355,7 +355,7 @@
   grid-template-columns: 48px minmax(0, 1fr) 64px 52px;
   align-items: center;
   gap: 10px;
-  border-bottom: 1px solid rgba(24, 60, 40, 0.06);
+  border-bottom: 1px solid var(--color-border);
 }
 
 .historyRow:last-child {

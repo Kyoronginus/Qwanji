@@ -1,0 +1,120 @@
+.overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  background-color: var(--color-accent);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.fadingOut {
+  pointer-events: none;
+  animation: bootFadeOut 220ms ease forwards;
+}
+
+.center {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 20px;
+  padding: 24px;
+}
+
+.wordmark {
+  width: clamp(164px, 24vw, 232px);
+  height: auto;
+  display: block;
+}
+
+.statusArea {
+  min-height: 36px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.progressTrack {
+  position: relative;
+  width: 116px;
+  height: 3px;
+  border-radius: 999px;
+  background-color: rgba(255, 255, 255, 0.24);
+  overflow: hidden;
+  opacity: 0;
+  animation: revealProgress 180ms ease 240ms forwards;
+}
+
+.progressBar {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 42%;
+  border-radius: 999px;
+  background-color: rgba(255, 255, 255, 0.92);
+  animation: slideProgress 1.15s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+}
+
+.message {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.88);
+  opacity: 0;
+  animation: revealProgress 180ms ease 240ms forwards;
+}
+
+@keyframes revealProgress {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes slideProgress {
+  0% {
+    transform: translateX(-100%);
+    width: 42%;
+  }
+  50% {
+    width: 58%;
+  }
+  100% {
+    transform: translateX(260%);
+    width: 42%;
+  }
+}
+
+@keyframes bootFadeOut {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fadingOut {
+    animation: none;
+    opacity: 0;
+  }
+
+  .progressTrack,
+  .message {
+    animation: none;
+    opacity: 1;
+  }
+
+  .progressBar {
+    animation: none;
+    width: 42%;
+    transform: translateX(70%);
+  }
+}

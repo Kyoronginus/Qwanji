@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import type { Database } from "sql.js";
+import { BootScreen } from "./components/BootScreen";
 import type { NavTab } from "./components/Sidebar";
 import { StudyTransitionOverlay } from "./components/StudyTransitionOverlay";
 import type {
@@ -108,6 +109,8 @@ export default function App() {
   const [snapshotAt, setSnapshotAt] = useState(() => Date.now());
   const [mlKitReady, setMlKitReady] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [bootMessage, setBootMessage] = useState<string | null>(null);
+  const [bootScreenVisible, setBootScreenVisible] = useState(true);
   const [transition, setTransition] = useState<{
     id: number;
     variant: StudyTransitionVariant;
@@ -125,6 +128,10 @@ export default function App() {
     setTransition((prev) => (prev?.id === completedId ? null : prev));
   }, []);
 
+  const handleBootDone = useCallback(() => {
+    setBootScreenVisible(false);
+  }, []);
+
   useEffect(() => {
     let cancelled = false;
 
@@ -137,6 +144,7 @@ export default function App() {
       const repo = new SqliteStudyRepository(db);
 
       if (repo.getSetting("master_version") !== MASTER_VERSION) {
+        if (!cancelled) setBootMessage("問題データを準備中...");
         const [kanjiRes, problemsRes] = await Promise.all([
           fetch("/data/kanji-meta.json"),
           fetch("/data/problems.json"),
@@ -231,7 +239,13 @@ export default function App() {
     );
   }
   if (!core || !settings) {
-    return <main style={{ padding: "24px" }}>DB・問題データを読み込み中...</main>;
+    return (
+      <BootScreen
+        ready={false}
+        message={bootMessage}
+        onDone={handleBootDone}
+      />
+    );
   }
 
   const activeTargetLevels = settings.targetGrades;
@@ -262,7 +276,7 @@ export default function App() {
     if (transition) return false;
     const now = getNowMs();
     let problems: Problem[] = [];
-    let modeLabel = "今日のドリル";
+    let modeLabel = "今日の学習";
     let requestedCount = options?.count ?? drillLoad;
     let targetChar: string | undefined;
     let selectedGrades: number[] | undefined;
@@ -272,7 +286,7 @@ export default function App() {
         options?.preselectedProblems && options.preselectedProblems.length > 0
           ? options.preselectedProblems
           : getDailyPlan(requestedCount, now).problems;
-      modeLabel = "今日のドリル";
+      modeLabel = "今日の学習";
     } else if (kind === "due") {
       requestedCount = options?.count ?? 20;
       problems = selectDistinctKanjiProblems(
@@ -602,6 +616,13 @@ export default function App() {
           direction={transition.direction}
           onMidpoint={handleTransitionMidpoint}
           onComplete={() => handleTransitionComplete(transition.id)}
+        />
+      )}
+      {bootScreenVisible && (
+        <BootScreen
+          ready
+          message={bootMessage}
+          onDone={handleBootDone}
         />
       )}
     </>

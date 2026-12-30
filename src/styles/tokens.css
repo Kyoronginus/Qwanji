@@ -1,32 +1,32 @@
 :root {
-  /* Surfaces (Wordmark pine-tinted neutral ramp) */
-  --color-bg: #f6f8f4;
-  --color-sidebar: #edf2e8;
+  /* Surfaces (Neutral light gray ramp) */
+  --color-bg: #f5f5f6;
+  --color-sidebar: #ffffff;
   --color-surface: #ffffff;
-  --color-surface-subtle: #f3f6ef;
-  --color-surface-muted: #eef2e9;
-  --color-track: #e6ede0;
+  --color-surface-subtle: #f4f4f5;
+  --color-surface-muted: #ececee;
+  --color-track: #e6e6e8;
 
   /* Borders & Hairlines */
-  --color-border: rgba(24, 60, 40, 0.09);
-  --color-border-strong: rgba(24, 60, 40, 0.16);
-  --color-grid: rgba(24, 60, 40, 0.08);
+  --color-border: rgba(0, 0, 0, 0.06);
+  --color-border-strong: rgba(0, 0, 0, 0.12);
+  --color-grid: rgba(0, 0, 0, 0.07);
 
-  /* Ink & Text (Wordmark #183C28 pine) */
-  --color-text: #183c28;
-  --color-text-secondary: #4d6657;
-  --color-muted: #7b8f82;
-  --color-ink: #183c28;
+  /* Ink & Text (Neutral charcoal) */
+  --color-text: #18181b;
+  --color-text-secondary: #52525b;
+  --color-muted: #8a8a93;
+  --color-ink: #18181b;
 
-  /* Brand Accents (Fudemaru wing/body green & book vermilion) */
+  /* Brand Accents (Fudemaru green & book vermilion) */
   --color-accent: #189848;
   --color-accent-hover: #147d3b;
   --color-accent-bright: #24b85c;
-  --color-accent-soft: #eaf5df;
-  --color-accent-muted: #b9d5b3;
+  --color-accent-soft: #eef8f1;
+  --color-accent-muted: #b7dfc4;
 
   --color-success: #189848;
-  --color-success-soft: #eaf5df;
+  --color-success-soft: #eef8f1;
   --color-danger: #dc4c34;
   --color-danger-dark: #9f2d1d;
   --color-danger-soft: #fdf2f0;
@@ -39,9 +39,9 @@
   --radius-xl: 22px;
 
   /* Shadows */
-  --shadow-xs: 0 1px 2px rgba(24, 60, 40, 0.04);
-  --shadow-sm: 0 2px 8px rgba(24, 60, 40, 0.04);
-  --shadow-md: 0 4px 20px rgba(24, 60, 40, 0.06);
+  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.04);
+  --shadow-sm: 0 2px 10px rgba(0, 0, 0, 0.045);
+  --shadow-md: 0 6px 24px rgba(0, 0, 0, 0.07);
 
   /* Typography */
   --font-ui: "Noto Sans JP", "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic", -apple-system, BlinkMacSystemFont, sans-serif;

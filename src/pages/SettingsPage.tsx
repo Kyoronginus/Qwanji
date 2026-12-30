@@ -181,7 +181,7 @@ export function SettingsPage({
             <div className={styles.cardHead}>
               <h2 className={styles.cardTitle}>出題する学年・段階</h2>
               <p className={styles.cardSub}>
-                「今日のドリル」や「新出漢字」で出題する範囲を複数選択できます（最低1つ）。
+                「今日の学習」や「新出漢字」で出題する範囲を複数選択できます（最低1つ）。
               </p>
             </div>
 

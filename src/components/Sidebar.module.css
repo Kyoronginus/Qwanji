@@ -2,7 +2,6 @@
   width: 216px;
   height: 100%;
   background-color: var(--color-sidebar);
-  border-right: 1px solid var(--color-border);
   padding: clamp(16px, 2.8dvh, 24px) 16px;
   display: flex;
   flex-direction: column;
@@ -43,7 +42,7 @@
   height: 38px;
   padding: 0 12px;
   border-radius: 11px;
-  border: 1px solid transparent;
+  border: none;
   background: transparent;
   color: var(--color-text-secondary);
   font-size: 14px;
@@ -56,20 +55,18 @@
 }
 
 .navItem:hover {
-  background-color: rgba(255, 255, 255, 0.55);
+  background-color: var(--color-surface-subtle);
   color: var(--color-text);
 }
 
 .navItemActive {
-  background-color: var(--color-surface);
-  border-color: var(--color-border);
+  background-color: var(--color-surface-muted);
   color: var(--color-text);
   font-weight: 700;
-  box-shadow: var(--shadow-xs);
 }
 
 .navItemActive:hover {
-  background-color: var(--color-surface);
+  background-color: var(--color-surface-muted);
 }
 
 .navLabelGroup {
@@ -110,8 +107,6 @@
   .sidebar {
     width: 100%;
     height: auto;
-    border-right: none;
-    border-bottom: 1px solid var(--color-border);
     padding: 12px 16px;
     flex-direction: row;
     align-items: center;

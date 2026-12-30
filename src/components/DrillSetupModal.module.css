@@ -2,7 +2,7 @@
   position: fixed;
   inset: 0;
   z-index: 40;
-  background-color: rgba(24, 60, 40, 0.28);
+  background-color: rgba(0, 0, 0, 0.28);
   backdrop-filter: blur(2px);
   display: flex;
   align-items: center;
@@ -16,8 +16,8 @@
   overflow-y: auto;
   background-color: var(--color-surface);
   border-radius: var(--radius-xl);
-  border: 1px solid var(--color-border);
-  box-shadow: 0 20px 48px rgba(24, 60, 40, 0.16);
+  border: none;
+  box-shadow: 0 20px 48px rgba(0, 0, 0, 0.16);
   padding: clamp(18px, 3dvh, 24px);
   display: flex;
   flex-direction: column;
@@ -128,8 +128,8 @@
 .gradeCard {
   padding: 10px 12px;
   border-radius: var(--radius-sm);
-  border: 1px solid var(--color-border);
-  background-color: #fafbf8;
+  border: 1.5px solid transparent;
+  background-color: var(--color-surface-subtle);
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -139,7 +139,7 @@
 }
 
 .gradeCard:hover:not(:disabled) {
-  border-color: rgba(24, 152, 72, 0.35);
+  background-color: var(--color-surface-muted);
 }
 
 .gradeCardSelected {
@@ -256,7 +256,7 @@
   height: 44px;
   padding: 0 20px;
   border-radius: 13px;
-  border: 1px solid var(--color-border);
+  border: none;
   background-color: var(--color-surface-subtle);
   color: var(--color-text);
   font-family: var(--font-round);
@@ -266,7 +266,7 @@
 }
 
 .cancelButton:hover {
-  background-color: #e8efe2;
+  background-color: var(--color-surface-muted);
 }
 
 .startButton {

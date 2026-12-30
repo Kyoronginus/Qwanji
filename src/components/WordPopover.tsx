@@ -135,7 +135,7 @@ function WordPopoverPortal({
         <path
           d="M1 0.5 L9 8.5 L17 0.5"
           fill="none"
-          stroke="rgba(24, 60, 40, 0.14)"
+          stroke="rgba(0, 0, 0, 0.08)"
           strokeWidth={1}
           strokeLinejoin="round"
         />

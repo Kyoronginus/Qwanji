@@ -74,17 +74,18 @@
   text-align: left;
   border-radius: 18px;
   padding: clamp(12px, 2dvh, 16px) clamp(14px, 1.8vw, 20px);
-  background-color: rgba(255, 255, 255, 0.78);
-  border: 1px solid var(--color-border);
+  background-color: var(--color-surface);
+  border: 1.5px solid transparent;
+  box-shadow: var(--shadow-xs);
   display: flex;
   flex-direction: column;
   gap: 6px;
   cursor: pointer;
-  transition: background-color 140ms ease, border-color 140ms ease;
+  transition: background-color 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
 }
 
 .stageCard:hover {
-  background-color: var(--color-surface);
+  box-shadow: var(--shadow-sm);
 }
 
 .stageCardActive {
@@ -138,7 +139,7 @@
   min-height: 0;
   background-color: var(--color-surface);
   border-radius: var(--radius-lg);
-  border: 1px solid var(--color-border);
+  border: none;
   box-shadow: var(--shadow-xs);
   display: flex;
   flex-direction: column;
@@ -156,7 +157,7 @@
 
 .tableHead {
   height: 44px;
-  background-color: #fafbf9;
+  background-color: var(--color-surface);
   border-bottom: 1px solid var(--color-border);
   font-size: 12px;
   font-weight: 500;
@@ -174,7 +175,7 @@
   width: 100%;
   height: 68px;
   border: none;
-  border-bottom: 1px solid rgba(24, 60, 40, 0.06);
+  border-bottom: 1px solid var(--color-border);
   background: transparent;
   text-align: left;
   cursor: pointer;
@@ -182,7 +183,7 @@
 }
 
 .tableRow:hover {
-  background-color: rgba(246, 248, 244, 0.85);
+  background-color: var(--color-surface-subtle);
 }
 
 .tableRow:last-child {
@@ -197,7 +198,7 @@
   padding: 8px 24px;
   background-color: var(--color-surface-subtle);
   border-top: 1px solid var(--color-border);
-  border-bottom: 1px solid rgba(24, 60, 40, 0.06);
+  border-bottom: 1px solid var(--color-border);
   font-size: 11px;
   font-weight: 600;
   color: var(--color-muted);
@@ -213,7 +214,7 @@
 }
 
 .tableRowExcluded:hover {
-  background-color: rgba(246, 248, 244, 0.65);
+  background-color: var(--color-surface-subtle);
   opacity: 0.78;
 }
 
@@ -222,8 +223,8 @@
   width: 44px;
   height: 44px;
   border-radius: 12px;
-  background-color: #f8faf6;
-  border: 1px solid var(--color-border);
+  background-color: var(--color-surface-subtle);
+  border: none;
   font-family: var(--font-kanji);
   font-size: 24px;
   font-weight: 600;
@@ -324,7 +325,7 @@
 }
 
 .segExcluded {
-  background-color: #a9b8af;
+  background-color: #c4c4ca;
 }
 
 .alignRight {
@@ -357,7 +358,7 @@
 .chevronCol {
   display: flex;
   justify-content: flex-end;
-  color: #9aaea1;
+  color: var(--color-muted);
 }
 
 .emptyState {

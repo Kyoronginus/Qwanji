@@ -88,7 +88,7 @@ function FlyingFudemaru() {
       {/* Subtle bright wind lines */}
       <path
         d="M96 34 H112 M92 48 H110"
-        stroke="#EAF5DF"
+        stroke="#EEF8F1"
         strokeWidth="2.8"
         strokeLinecap="round"
         opacity="0.82"
@@ -142,7 +142,7 @@ export function StudyTransitionOverlay({
           >
             <path
               d="M88,0 L88,400 L60,400 C4,310 10,235 28,155 C44,85 18,35 60,0 Z"
-              fill="#EAF5DF"
+              fill="#EEF8F1"
             />
           </svg>
           <div className={`${styles.waveBody} ${styles.bgSage}`} />
@@ -153,7 +153,7 @@ export function StudyTransitionOverlay({
           >
             <path
               d="M0,0 L0,400 L28,400 C84,310 78,235 60,155 C44,85 70,35 28,0 Z"
-              fill="#EAF5DF"
+              fill="#EEF8F1"
             />
           </svg>
         </div>
@@ -198,7 +198,7 @@ export function StudyTransitionOverlay({
         >
           <path
             d="M88,0 L88,400 L44,400 C-4,310 4,235 20,155 C34,85 10,35 44,0 Z"
-            fill="#EAF5DF"
+            fill="#EEF8F1"
           />
           <path
             d="M88,0 L88,400 L62,400 C18,310 24,235 40,155 C54,85 30,35 62,0 Z"

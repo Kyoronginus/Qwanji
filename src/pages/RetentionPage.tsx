@@ -140,7 +140,7 @@ export function RetentionPage({
             {activeRows.length === 0 && excludedRows.length === 0 ? (
               <div className={styles.emptyState}>
                 {rows.length === 0
-                  ? "まだ学習履歴がありません。ホームの「今日のドリル」から1問解くとここに記録されます。"
+                  ? "まだ学習履歴がありません。ホームの「今日の学習」から1問解くとここに記録されます。"
                   : "この段階に該当する漢字はありません。"}
               </div>
             ) : (
