@@ -326,6 +326,11 @@ export function StudyPage({
     ((results ? index + 1 : index) / Math.max(1, problems.length)) * 100
   );
 
+  const handleBackHome = () => {
+    void flushPendingSave();
+    onBackHome();
+  };
+
   return (
     <div className={styles.page}>
       {/* Top Progress Bar */}
@@ -334,9 +339,13 @@ export function StudyPage({
           type="button"
           className={styles.closeButton}
           aria-label="ホームへ戻る"
-          onClick={() => {
-            void flushPendingSave();
-            onBackHome();
+          onPointerDown={(e) => {
+            if (e.pointerType === "mouse" && e.button !== 0) return;
+            e.preventDefault();
+            handleBackHome();
+          }}
+          onClick={(e) => {
+            if (e.detail === 0) handleBackHome();
           }}
         >
           <IconClose size={20} />

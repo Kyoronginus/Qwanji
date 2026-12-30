@@ -1,11 +1,18 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import type { Database } from "sql.js";
 import type { NavTab } from "./components/Sidebar";
 import { StudyTransitionOverlay } from "./components/StudyTransitionOverlay";
-import type { StudyTransitionVariant } from "./components/StudyTransitionOverlay";
+import type {
+  StudyTransitionDirection,
+  StudyTransitionVariant,
+} from "./components/StudyTransitionOverlay";
 import { ALL_LEVELS } from "./core/scope";
-import { planDailyDrill, selectDistinctKanjiProblems } from "./core/session";
+import {
+  planDailyDrill,
+  selectDistinctKanjiProblems,
+  sliceDailyDrillPlan,
+} from "./core/session";
 import { buildContinuitySummary } from "./core/stamps";
 import type {
   AppSettings,
@@ -104,16 +111,18 @@ export default function App() {
   const [transition, setTransition] = useState<{
     id: number;
     variant: StudyTransitionVariant;
+    direction: StudyTransitionDirection;
   } | null>(null);
   const pendingCommitRef = useRef<(() => void) | null>(null);
+  const transitionSeqRef = useRef(0);
 
   const handleTransitionMidpoint = useCallback(() => {
     pendingCommitRef.current?.();
     pendingCommitRef.current = null;
   }, []);
 
-  const handleTransitionComplete = useCallback(() => {
-    setTransition(null);
+  const handleTransitionComplete = useCallback((completedId: number) => {
+    setTransition((prev) => (prev?.id === completedId ? null : prev));
   }, []);
 
   useEffect(() => {
@@ -190,6 +199,30 @@ export default function App() {
     [core]
   );
 
+  const dailyPlanPool = useMemo(() => {
+    if (!core || !settings) return null;
+    const maxCount = 20;
+    const poolSize = Math.max(maxCount * 4, 40);
+    return planDailyDrill({
+      dueProblems: core.repo.findDueProblems(
+        snapshotAt,
+        poolSize,
+        settings.backlogOrder,
+        settings.targetGrades
+      ),
+      newProblems: core.repo.findNewProblems(settings.targetGrades, poolSize),
+      targetCount: maxCount,
+    });
+  }, [core, settings, snapshotAt]);
+
+  const homeDailyPlan = useMemo(
+    () =>
+      dailyPlanPool
+        ? sliceDailyDrillPlan(dailyPlanPool, drillLoad)
+        : { problems: [], reviewCount: 0, newCount: 0, estimatedMinutes: 1 },
+    [dailyPlanPool, drillLoad]
+  );
+
   if (error) {
     return (
       <main style={{ padding: "24px", color: "var(--color-danger)" }}>
@@ -209,7 +242,8 @@ export default function App() {
       dueProblems: core.repo.findDueProblems(
         now,
         poolSize,
-        settings.backlogOrder
+        settings.backlogOrder,
+        activeTargetLevels
       ),
       newProblems: core.repo.findNewProblems(activeTargetLevels, poolSize),
       targetCount,
@@ -218,7 +252,12 @@ export default function App() {
 
   const launchSession = (
     kind: SessionKind,
-    options?: { count?: number; char?: string; grades?: number[] }
+    options?: {
+      count?: number;
+      char?: string;
+      grades?: number[];
+      preselectedProblems?: Problem[];
+    }
   ) => {
     if (transition) return false;
     const now = getNowMs();
@@ -229,7 +268,10 @@ export default function App() {
     let selectedGrades: number[] | undefined;
 
     if (kind === "daily") {
-      problems = getDailyPlan(requestedCount, now).problems;
+      problems =
+        options?.preselectedProblems && options.preselectedProblems.length > 0
+          ? options.preselectedProblems
+          : getDailyPlan(requestedCount, now).problems;
       modeLabel = "今日のドリル";
     } else if (kind === "due") {
       requestedCount = options?.count ?? 20;
@@ -237,7 +279,8 @@ export default function App() {
         core.repo.findDueProblems(
           now,
           Math.max(requestedCount * 4, 40),
-          settings.backlogOrder
+          settings.backlogOrder,
+          activeTargetLevels
         ),
         requestedCount
       );
@@ -245,7 +288,10 @@ export default function App() {
     } else if (kind === "weak") {
       requestedCount = options?.count ?? 10;
       problems = selectDistinctKanjiProblems(
-        core.repo.findWeakProblems(requestedCount * 4),
+        core.repo.findWeakProblems(
+          Math.max(requestedCount * 4, 40),
+          activeTargetLevels
+        ),
         requestedCount
       );
       modeLabel = "よく間違える字";
@@ -304,16 +350,37 @@ export default function App() {
     }
 
     pendingCommitRef.current = commit;
-    setTransition((prev) => ({
-      id: (prev?.id ?? 0) + 1,
+    const nextTransitionId = ++transitionSeqRef.current;
+    setTransition({
+      id: nextTransitionId,
       variant: pickTransitionVariant(now),
-    }));
+      direction: "forward",
+    });
     return true;
   };
 
   const handleReturnHome = () => {
     setSnapshotAt(getNowMs());
     setView("home");
+  };
+
+  const handleExitStudy = () => {
+    if (transition?.direction === "reverse") return;
+    const commit = () => {
+      setSnapshotAt(getNowMs());
+      setView("home");
+    };
+    if (prefersReducedMotion()) {
+      commit();
+      return;
+    }
+    pendingCommitRef.current = commit;
+    const nextTransitionId = ++transitionSeqRef.current;
+    setTransition({
+      id: nextTransitionId,
+      variant: "fast",
+      direction: "reverse",
+    });
   };
 
   const handleSessionComplete = (summary: SessionSummary) => {
@@ -389,7 +456,7 @@ export default function App() {
         modeLabel={activeSession.modeLabel}
         requestedCount={activeSession.requestedCount}
         recordSrs={activeSession.kind !== "random"}
-        onBackHome={handleReturnHome}
+        onBackHome={handleExitStudy}
         onSessionComplete={handleSessionComplete}
       />
     );
@@ -417,6 +484,7 @@ export default function App() {
       <RetentionPage
         now={snapshotAt}
         rows={retentionRows}
+        targetLevels={activeTargetLevels}
         dueCount={summary.dueCardsCount}
         learnedCount={summary.learnedCardsCount}
         onSelectTab={handleSelectTab}
@@ -483,8 +551,8 @@ export default function App() {
       />
     );
   } else {
-    const drillPlan = getDailyPlan(drillLoad, snapshotAt);
-    const weakCount = core.repo.countWeakKanji();
+    const drillPlan = homeDailyPlan;
+    const weakCount = core.repo.countWeakKanji(activeTargetLevels);
     const targetGradeRows = allGradeProgress.filter((gp) =>
       activeTargetLevels.includes(gp.grade)
     );
@@ -508,7 +576,12 @@ export default function App() {
         drillPlan={drillPlan}
         onChangeLoad={setDrillLoad}
         onSelectTab={handleSelectTab}
-        onStartDailyDrill={() => launchSession("daily")}
+        onStartDailyDrill={() =>
+          launchSession("daily", {
+            count: drillLoad,
+            preselectedProblems: homeDailyPlan.problems,
+          })
+        }
         onStartWeakDrill={(count) => launchSession("weak", { count })}
         onStartNewDrill={(grades, count) => launchSession("new", { grades, count })}
         onStartRandomDrill={(grades, count) =>
@@ -526,8 +599,9 @@ export default function App() {
         <StudyTransitionOverlay
           key={transition.id}
           variant={transition.variant}
+          direction={transition.direction}
           onMidpoint={handleTransitionMidpoint}
-          onComplete={handleTransitionComplete}
+          onComplete={() => handleTransitionComplete(transition.id)}
         />
       )}
     </>

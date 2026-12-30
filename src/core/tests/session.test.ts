@@ -3,6 +3,7 @@ import {
   buildSessionQueue,
   planDailyDrill,
   selectDistinctKanjiProblems,
+  sliceDailyDrillPlan,
 } from "../session";
 import type { Problem } from "../types";
 
@@ -107,5 +108,64 @@ describe("planDailyDrill", () => {
     expect(plan.problems.map((p) => p.word)).toEqual(["修正", "確認", "計画"]);
     expect(plan.reviewCount).toBe(1);
     expect(plan.newCount).toBe(2);
+  });
+});
+
+describe("sliceDailyDrillPlan", () => {
+  it("20問計画から 5/10/20 を切り出すと常に先頭部分集合となり内訳も一致する", () => {
+    const due = Array.from({ length: 12 }, (_, i) =>
+      makeProblem(`r${i}`, [`R${i}`])
+    );
+    const fresh = Array.from({ length: 12 }, (_, i) =>
+      makeProblem(`n${i}`, [`N${i}`])
+    );
+    const full = planDailyDrill({
+      dueProblems: due,
+      newProblems: fresh,
+      targetCount: 20,
+    });
+
+    const p5 = sliceDailyDrillPlan(full, 5);
+    const p10 = sliceDailyDrillPlan(full, 10);
+    const p20 = sliceDailyDrillPlan(full, 20);
+
+    expect(p5.problems).toEqual(full.problems.slice(0, 5));
+    expect(p10.problems).toEqual(full.problems.slice(0, 10));
+    expect(p20.problems).toEqual(full.problems.slice(0, 20));
+    expect(p5.reviewCount).toBe(5);
+    expect(p5.newCount).toBe(0);
+    expect(p10.reviewCount).toBe(10);
+    expect(p10.newCount).toBe(0);
+    expect(p20.reviewCount).toBe(12);
+    expect(p20.newCount).toBe(8);
+  });
+
+  it("Pass 2 フォールバックで新出の後ろに復習が追加されても reviewFlags に従って正確に数える", () => {
+    const full = planDailyDrill({
+      dueProblems: [
+        makeProblem("修正", ["修", "正"]),
+        makeProblem("修復", ["修", "復"]),
+        makeProblem("修理", ["修", "理"]),
+      ],
+      newProblems: [makeProblem("確認", ["確", "認"])],
+      targetCount: 4,
+    });
+
+    // Pass 1: 修正(復習), 確認(新出) -> Pass 2: 修復(復習), 修理(復習)
+    expect(full.problems.map((p) => p.word)).toEqual([
+      "修正",
+      "確認",
+      "修復",
+      "修理",
+    ]);
+    expect(full.reviewFlags).toEqual([true, false, true, true]);
+
+    const p2 = sliceDailyDrillPlan(full, 2);
+    expect(p2.reviewCount).toBe(1);
+    expect(p2.newCount).toBe(1);
+
+    const p3 = sliceDailyDrillPlan(full, 3);
+    expect(p3.reviewCount).toBe(2);
+    expect(p3.newCount).toBe(1);
   });
 });

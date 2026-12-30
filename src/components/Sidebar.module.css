@@ -64,7 +64,6 @@
   background-color: var(--color-surface);
   border-color: var(--color-border);
   color: var(--color-text);
-  font-family: var(--font-round);
   font-weight: 700;
   box-shadow: var(--shadow-xs);
 }

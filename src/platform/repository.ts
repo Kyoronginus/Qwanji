@@ -288,21 +288,95 @@ export class SqliteStudyRepository {
     findDueProblems(
         now: number,
         limit = 20,
-        order: BacklogOrder = "easiest_first"
+        order: BacklogOrder = "easiest_first",
+        levels?: number[]
     ): Problem[] {
-        const orderClause =
-            order === "oldest_first" ? "MIN(c.due) ASC" : "MAX(c.due) DESC";
+        if (levels !== undefined && levels.length === 0) return [];
+        const hasLevels = levels !== undefined;
+        const placeholders = hasLevels ? levels.map(() => "?").join(", ") : "";
+        const cardDueOrder =
+            order === "oldest_first" ? "card_due ASC" : "card_due DESC";
+        const wordDueOrder =
+            order === "oldest_first"
+                ? "word_min_due ASC, word_max_due ASC"
+                : "word_min_due DESC, word_max_due DESC";
+        const params: SqlValue[] = hasLevels
+            ? [now, ...levels, ...levels, limit]
+            : [now, limit];
         const rows = this.queryAll(
-            `SELECT p.id, p.word, p.reading, p.sentence_before, p.sentence_target,
-              p.sentence_after, p.definition, p.grade, p.kanken_level, p.source
-       FROM kanji_cards c
-       JOIN problem_kanjis pk ON pk.char = c.char
-       JOIN problems p ON p.id = pk.problem_id
-       WHERE c.due <= ?
-       GROUP BY p.word
-       ORDER BY ${orderClause}
-       LIMIT ?`,
-            [now, limit]
+            `WITH due_cards AS (
+               SELECT c.char, c.due AS card_due
+               FROM kanji_cards c
+               JOIN kanji k ON k.char = c.char
+               WHERE c.due <= ?
+                 ${hasLevels ? `AND k.kanken_level IN (${placeholders})` : ""}
+             ),
+             char_problem AS (
+               SELECT DISTINCT
+                 dc.char,
+                 dc.card_due,
+                 p.id,
+                 p.word,
+                 p.reading,
+                 p.sentence_before,
+                 p.sentence_target,
+                 p.sentence_after,
+                 p.definition,
+                 p.grade,
+                 p.kanken_level,
+                 p.source,
+                 ${hasLevels ? `CASE WHEN p.kanken_level IN (${placeholders}) THEN 0 ELSE 1 END` : "0"} AS scope_rank
+               FROM due_cards dc
+               JOIN problem_kanjis pk ON pk.char = dc.char
+               JOIN problems p ON p.id = pk.problem_id
+             ),
+             word_due AS (
+               SELECT
+                 word,
+                 MIN(card_due) AS word_min_due,
+                 MAX(card_due) AS word_max_due
+               FROM char_problem
+               GROUP BY word
+             ),
+             char_word AS (
+               SELECT
+                 cp.*,
+                 wd.word_min_due,
+                 wd.word_max_due,
+                 ROW_NUMBER() OVER (
+                   PARTITION BY cp.char, cp.word
+                   ORDER BY cp.scope_rank ASC, RANDOM()
+                 ) AS sentence_rn
+               FROM char_problem cp
+               JOIN word_due wd ON wd.word = cp.word
+             ),
+             per_char AS (
+               SELECT
+                 *,
+                 ROW_NUMBER() OVER (
+                   PARTITION BY char
+                   ORDER BY scope_rank ASC, ${wordDueOrder}, RANDOM()
+                 ) AS char_rn
+               FROM char_word
+               WHERE sentence_rn = 1
+             ),
+             deduped AS (
+               SELECT
+                 *,
+                 ROW_NUMBER() OVER (
+                   PARTITION BY word
+                   ORDER BY char_rn ASC, ${cardDueOrder}
+                 ) AS dedup_rn
+               FROM per_char
+               WHERE char_rn <= 3
+             )
+             SELECT id, word, reading, sentence_before, sentence_target,
+                    sentence_after, definition, grade, kanken_level, source
+             FROM deduped
+             WHERE dedup_rn = 1
+             ORDER BY char_rn ASC, ${cardDueOrder}, RANDOM()
+             LIMIT ?`,
+            params
         );
 
         return rows.map((r) => this.mapProblemRow(r));
@@ -512,19 +586,19 @@ export class SqliteStudyRepository {
         const startOfDay = new Date(now);
         startOfDay.setHours(0, 0, 0, 0);
 
-        const dueRows = this.queryAll(
-            `SELECT COUNT(*) AS cnt FROM kanji_cards WHERE due <= ?`,
-            [now]
-        );
-        const learnedRows = this.queryAll(`SELECT COUNT(*) AS cnt FROM kanji_cards`);
-        const todayRows = this.queryAll(
-            `SELECT COUNT(*) AS cnt FROM review_logs WHERE reviewed_at >= ?`,
-            [startOfDay.getTime()]
-        );
-
+        let dueCardsCount = 0;
         let totalKanjiInTarget = 0;
         if (targetLevels.length > 0) {
             const placeholders = targetLevels.map(() => "?").join(", ");
+            const dueRows = this.queryAll(
+                `SELECT COUNT(*) AS cnt
+                 FROM kanji_cards c
+                 JOIN kanji k ON k.char = c.char
+                 WHERE c.due <= ? AND k.kanken_level IN (${placeholders})`,
+                [now, ...targetLevels]
+            );
+            dueCardsCount = Number(dueRows[0]?.cnt ?? 0);
+
             const kanjiRows = this.queryAll(
                 `SELECT COUNT(*) AS cnt FROM kanji WHERE kanken_level IN (${placeholders})`,
                 targetLevels
@@ -532,8 +606,14 @@ export class SqliteStudyRepository {
             totalKanjiInTarget = Number(kanjiRows[0]?.cnt ?? 0);
         }
 
+        const learnedRows = this.queryAll(`SELECT COUNT(*) AS cnt FROM kanji_cards`);
+        const todayRows = this.queryAll(
+            `SELECT COUNT(*) AS cnt FROM review_logs WHERE reviewed_at >= ?`,
+            [startOfDay.getTime()]
+        );
+
         return {
-            dueCardsCount: Number(dueRows[0]?.cnt ?? 0),
+            dueCardsCount,
             learnedCardsCount: Number(learnedRows[0]?.cnt ?? 0),
             totalKanjiInTarget,
             totalProblems: this.countProblems(),
@@ -717,25 +797,95 @@ export class SqliteStudyRepository {
         }));
     }
 
-    countWeakKanji(): number {
+    countWeakKanji(levels?: number[]): number {
+        if (levels === undefined) {
+            const rows = this.queryAll(
+                `SELECT COUNT(*) AS cnt FROM kanji_cards WHERE lapses > 0`
+            );
+            return Number(rows[0]?.cnt ?? 0);
+        }
+        if (levels.length === 0) return 0;
+        const placeholders = levels.map(() => "?").join(", ");
         const rows = this.queryAll(
-            `SELECT COUNT(*) AS cnt FROM kanji_cards WHERE lapses > 0`
+            `SELECT COUNT(*) AS cnt
+             FROM kanji_cards c
+             JOIN kanji k ON k.char = c.char
+             WHERE c.lapses > 0 AND k.kanken_level IN (${placeholders})`,
+            levels
         );
         return Number(rows[0]?.cnt ?? 0);
     }
 
-    findWeakProblems(limit = 10): Problem[] {
+    findWeakProblems(limit = 10, levels?: number[]): Problem[] {
+        if (levels !== undefined && levels.length === 0) return [];
+        const hasLevels = levels !== undefined;
+        const placeholders = hasLevels ? levels.map(() => "?").join(", ") : "";
+        const params: SqlValue[] = hasLevels
+            ? [...levels, ...levels, limit]
+            : [limit];
         const rows = this.queryAll(
-            `SELECT p.id, p.word, p.reading, p.sentence_before, p.sentence_target,
-                    p.sentence_after, p.definition, p.grade, p.kanken_level, p.source
-             FROM kanji_cards c
-             JOIN problem_kanjis pk ON pk.char = c.char
-             JOIN problems p ON p.id = pk.problem_id
-             WHERE c.lapses > 0
-             GROUP BY p.word
-             ORDER BY MAX(c.lapses) DESC, RANDOM()
+            `WITH weak_cards AS (
+               SELECT c.char, c.lapses AS card_lapses
+               FROM kanji_cards c
+               JOIN kanji k ON k.char = c.char
+               WHERE c.lapses > 0
+                 ${hasLevels ? `AND k.kanken_level IN (${placeholders})` : ""}
+             ),
+             char_problem AS (
+               SELECT DISTINCT
+                 wc.char,
+                 wc.card_lapses,
+                 p.id,
+                 p.word,
+                 p.reading,
+                 p.sentence_before,
+                 p.sentence_target,
+                 p.sentence_after,
+                 p.definition,
+                 p.grade,
+                 p.kanken_level,
+                 p.source,
+                 ${hasLevels ? `CASE WHEN p.kanken_level IN (${placeholders}) THEN 0 ELSE 1 END` : "0"} AS scope_rank
+               FROM weak_cards wc
+               JOIN problem_kanjis pk ON pk.char = wc.char
+               JOIN problems p ON p.id = pk.problem_id
+             ),
+             char_word AS (
+               SELECT
+                 *,
+                 ROW_NUMBER() OVER (
+                   PARTITION BY char, word
+                   ORDER BY scope_rank ASC, RANDOM()
+                 ) AS sentence_rn
+               FROM char_problem
+             ),
+             per_char AS (
+               SELECT
+                 *,
+                 ROW_NUMBER() OVER (
+                   PARTITION BY char
+                   ORDER BY scope_rank ASC, RANDOM()
+                 ) AS char_rn
+               FROM char_word
+               WHERE sentence_rn = 1
+             ),
+             deduped AS (
+               SELECT
+                 *,
+                 ROW_NUMBER() OVER (
+                   PARTITION BY word
+                   ORDER BY char_rn ASC, card_lapses DESC
+                 ) AS dedup_rn
+               FROM per_char
+               WHERE char_rn <= 3
+             )
+             SELECT id, word, reading, sentence_before, sentence_target,
+                    sentence_after, definition, grade, kanken_level, source
+             FROM deduped
+             WHERE dedup_rn = 1
+             ORDER BY char_rn ASC, card_lapses DESC, RANDOM()
              LIMIT ?`,
-            [limit]
+            params
         );
         return rows.map((r) => this.mapProblemRow(r));
     }

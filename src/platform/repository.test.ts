@@ -3,6 +3,7 @@ import initSqlJs from "sql.js";
 import { describe, expect, it } from "vitest";
 import { applySchemaAndMigrations, openMemoryDatabase } from "./sqlite";
 import { SqliteStudyRepository } from "./repository";
+import { planDailyDrill } from "../core/session";
 
 describe("SqliteStudyRepository", () => {
   it("漢字・問題・復習ログを保存し、JOINで期限切れ問題を引ける", async () => {
@@ -880,5 +881,369 @@ describe("SqliteStudyRepository", () => {
     expect(repo.listKanjiCatalog([40]).map((k) => k.char)).toEqual([
       "握",
     ]);
+  });
+
+  it("出題範囲フィルタが dueCardsCount / countWeakKanji / findDueProblems / findWeakProblems に効き、learnedCardsCount は全範囲を維持する", async () => {
+    const db = await openMemoryDatabase();
+    const repo = new SqliteStudyRepository(db);
+
+    repo.bulkLoadMaster(
+      [
+        {
+          char: "修",
+          grade: 5,
+          kankenLevel: 60,
+          strokeCount: 10,
+          onYomi: ["シュウ"],
+          kunYomi: [],
+        },
+        {
+          char: "串",
+          grade: 8,
+          kankenLevel: 20,
+          strokeCount: 7,
+          onYomi: ["カン"],
+          kunYomi: [],
+        },
+      ],
+      [
+        {
+          id: "p_修",
+          word: "修",
+          reading: "しゅう",
+          targetKanjis: ["修"],
+          sentenceBefore: "",
+          sentenceTarget: "修",
+          sentenceAfter: "",
+          grade: 5,
+          kankenLevel: 60,
+          source: "custom",
+        },
+        {
+          id: "p_串",
+          word: "串",
+          reading: "くし",
+          targetKanjis: ["串"],
+          sentenceBefore: "",
+          sentenceTarget: "串",
+          sentenceAfter: "",
+          grade: 8,
+          kankenLevel: 20,
+          source: "custom",
+        },
+      ],
+      "scope-filter-test"
+    );
+
+    const now = 1_700_000_000_000;
+    for (const [char, problemId] of [
+      ["修", "p_修"],
+      ["串", "p_串"],
+    ] as const) {
+      repo.saveReview(
+        {
+          char,
+          due: now - 1000,
+          stability: 1,
+          difficulty: 5,
+          elapsedDays: 0,
+          scheduledDays: 1,
+          learningStep: 0,
+          reps: 2,
+          lapses: 1,
+          state: 3,
+          lastReview: now - 5000,
+          updatedAt: now,
+        },
+        {
+          id: crypto.randomUUID(),
+          char,
+          problemId,
+          reviewedAt: now - 5000,
+          score: 30,
+          passed: false,
+          overridden: false,
+          rating: 1,
+        }
+      );
+    }
+
+    const summary = repo.getDashboardSummary(now, [60]);
+    expect(summary.dueCardsCount).toBe(1);
+    expect(summary.learnedCardsCount).toBe(2);
+    expect(repo.countWeakKanji([60])).toBe(1);
+    expect(repo.countWeakKanji()).toBe(2);
+    expect(repo.findDueProblems(now, 10, "easiest_first", [60]).map((p) => p.word)).toEqual(["修"]);
+    expect(repo.findWeakProblems(10, [60]).map((p) => p.word)).toEqual(["修"]);
+    expect(repo.findDueProblems(now, 10, "easiest_first", [])).toEqual([]);
+    expect(repo.findWeakProblems(10, [])).toEqual([]);
+    expect(repo.countWeakKanji([])).toBe(0);
+    expect(repo.getDashboardSummary(now, []).dueCardsCount).toBe(0);
+    expect(repo.getDashboardSummary(now, []).learnedCardsCount).toBe(2);
+  });
+
+  it("複合熟語の相方漢字が範囲外の場合、範囲内の熟語を優先し、範囲内に無ければフォールバックする", async () => {
+    const db = await openMemoryDatabase();
+    const repo = new SqliteStudyRepository(db);
+
+    repo.bulkLoadMaster(
+      [
+        { char: "握", grade: 8, kankenLevel: 40, strokeCount: 12, onYomi: ["アク"], kunYomi: [] },
+        { char: "手", grade: 1, kankenLevel: 100, strokeCount: 4, onYomi: ["シュ"], kunYomi: [] },
+        { char: "孤", grade: 8, kankenLevel: 40, strokeCount: 9, onYomi: ["コ"], kunYomi: [] },
+        { char: "串", grade: 8, kankenLevel: 20, strokeCount: 7, onYomi: ["カン"], kunYomi: [] },
+      ],
+      [
+        {
+          id: "p_in_scope",
+          word: "握手",
+          reading: "あくしゅ",
+          targetKanjis: ["握", "手"],
+          sentenceBefore: "",
+          sentenceTarget: "握手",
+          sentenceAfter: "",
+          grade: 8,
+          kankenLevel: 40,
+          source: "custom",
+        },
+        {
+          id: "p_out_partner",
+          word: "握串",
+          reading: "あくかん",
+          targetKanjis: ["握", "串"],
+          sentenceBefore: "",
+          sentenceTarget: "握串",
+          sentenceAfter: "",
+          grade: 8,
+          kankenLevel: 20,
+          source: "custom",
+        },
+        {
+          id: "p_fallback_only",
+          word: "孤串",
+          reading: "こかん",
+          targetKanjis: ["孤", "串"],
+          sentenceBefore: "",
+          sentenceTarget: "孤串",
+          sentenceAfter: "",
+          grade: 8,
+          kankenLevel: 20,
+          source: "custom",
+        },
+      ],
+      "partner-fallback-test"
+    );
+
+    const now = 1_700_000_000_000;
+    for (const [char, problemId] of [
+      ["握", "p_in_scope"],
+      ["孤", "p_fallback_only"],
+    ] as const) {
+      repo.saveReview(
+        {
+          char,
+          due: now - 1000,
+          stability: 1,
+          difficulty: 5,
+          elapsedDays: 0,
+          scheduledDays: 1,
+          learningStep: 0,
+          reps: 2,
+          lapses: 1,
+          state: 3,
+          lastReview: now - 5000,
+          updatedAt: now,
+        },
+        {
+          id: crypto.randomUUID(),
+          char,
+          problemId,
+          reviewedAt: now - 5000,
+          score: 25,
+          passed: false,
+          overridden: false,
+          rating: 1,
+        }
+      );
+    }
+
+    const levels = [100, 40];
+    for (let i = 0; i < 10; i++) {
+      const due = repo.findDueProblems(now, 10, "easiest_first", levels);
+      const dueFirstForNigiru = due.find((p) => p.targetKanjis.includes("握"));
+      expect(dueFirstForNigiru?.word).toBe("握手");
+      expect(due.some((p) => p.word === "孤串")).toBe(true);
+
+      const weak = repo.findWeakProblems(10, levels);
+      const weakFirstForNigiru = weak.find((p) => p.targetKanjis.includes("握"));
+      expect(weakFirstForNigiru?.word).toBe("握手");
+      expect(weak.some((p) => p.word === "孤串")).toBe(true);
+    }
+  });
+
+  it("1字が多数の熟語を持っていても findDueProblems / findWeakProblems が LIMIT を独占せず全漢字を拾う", async () => {
+    const db = await openMemoryDatabase();
+    const repo = new SqliteStudyRepository(db);
+
+    const kanjiMeta = [
+      "漢",
+      "甲",
+      "乙",
+      "丙",
+      "丁",
+      "戊",
+      "己",
+      "庚",
+      "辛",
+      "壬",
+      "癸",
+    ].map((char) => ({
+      char,
+      grade: 5,
+      kankenLevel: 60,
+      strokeCount: 8,
+      onYomi: [],
+      kunYomi: [],
+    }));
+
+    const problems = [];
+    // 1字（「漢」）に30熟語を紐づけ
+    for (let i = 0; i < 30; i++) {
+      problems.push({
+        id: `p_heavy_${i}`,
+        word: `漢${i}`,
+        reading: `かん${i}`,
+        targetKanjis: ["漢"],
+        sentenceBefore: "",
+        sentenceTarget: `漢${i}`,
+        sentenceAfter: "",
+        grade: 5,
+        kankenLevel: 60,
+        source: "custom" as const,
+      });
+    }
+    // 他10字に各2熟語ずつ
+    const otherChars = kanjiMeta.slice(1).map((k) => k.char);
+    for (const ch of otherChars) {
+      for (let i = 0; i < 2; i++) {
+        problems.push({
+          id: `p_${ch}_${i}`,
+          word: `${ch}${i}`,
+          reading: `よみ${i}`,
+          targetKanjis: [ch],
+          sentenceBefore: "",
+          sentenceTarget: `${ch}${i}`,
+          sentenceAfter: "",
+          grade: 5,
+          kankenLevel: 60,
+          source: "custom" as const,
+        });
+      }
+    }
+    // 新出候補も10件追加
+    for (let i = 0; i < 10; i++) {
+      const ch = String.fromCodePoint(0x65e5 + i);
+      kanjiMeta.push({
+        char: ch,
+        grade: 5,
+        kankenLevel: 60,
+        strokeCount: 6,
+        onYomi: [],
+        kunYomi: [],
+      });
+      problems.push({
+        id: `p_new_${i}`,
+        word: `新${ch}`,
+        reading: `しん${i}`,
+        targetKanjis: [ch],
+        sentenceBefore: "",
+        sentenceTarget: `新${ch}`,
+        sentenceAfter: "",
+        grade: 5,
+        kankenLevel: 60,
+        source: "custom" as const,
+      });
+    }
+
+    repo.bulkLoadMaster(kanjiMeta, problems, "starvation-test");
+
+    const now = 1_700_000_000_000;
+    // 「漢」を最も復習優先度が高い due / lapses にしても他10字を潰さない
+    repo.saveReview(
+      {
+        char: "漢",
+        due: now - 100,
+        stability: 1,
+        difficulty: 5,
+        elapsedDays: 0,
+        scheduledDays: 1,
+        learningStep: 0,
+        reps: 2,
+        lapses: 5,
+        state: 3,
+        lastReview: now - 1000,
+        updatedAt: now,
+      },
+      {
+        id: crypto.randomUUID(),
+        char: "漢",
+        problemId: "p_heavy_0",
+        reviewedAt: now - 1000,
+        score: 20,
+        passed: false,
+        overridden: false,
+        rating: 1,
+      }
+    );
+    otherChars.forEach((ch, idx) => {
+      repo.saveReview(
+        {
+          char: ch,
+          due: now - 10_000 - idx * 1000,
+          stability: 1,
+          difficulty: 5,
+          elapsedDays: 0,
+          scheduledDays: 1,
+          learningStep: 0,
+          reps: 2,
+          lapses: 1,
+          state: 3,
+          lastReview: now - 20_000,
+          updatedAt: now,
+        },
+        {
+          id: crypto.randomUUID(),
+          char: ch,
+          problemId: `p_${ch}_0`,
+          reviewedAt: now - 20_000,
+          score: 30,
+          passed: false,
+          overridden: false,
+          rating: 1,
+        }
+      );
+    });
+
+    const duePicked = repo.findDueProblems(now, 15, "easiest_first", [60]);
+    const dueChars = new Set(duePicked.flatMap((p) => p.targetKanjis));
+    expect(dueChars.size).toBe(11);
+
+    const weakPicked = repo.findWeakProblems(15, [60]);
+    const weakChars = new Set(weakPicked.flatMap((p) => p.targetKanjis));
+    expect(weakChars.size).toBe(11);
+
+    for (const [targetCount, expectedReview] of [
+      [5, 5],
+      [10, 10],
+      [20, 11],
+    ] as const) {
+      const poolSize = Math.max(targetCount * 4, 40);
+      const plan = planDailyDrill({
+        dueProblems: repo.findDueProblems(now, poolSize, "easiest_first", [60]),
+        newProblems: repo.findNewProblems([60], poolSize),
+        targetCount,
+      });
+      expect(plan.reviewCount).toBe(expectedReview);
+    }
   });
 });

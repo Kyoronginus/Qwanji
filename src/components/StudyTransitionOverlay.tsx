@@ -1,10 +1,12 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import styles from "./StudyTransitionOverlay.module.css";
 
 export type StudyTransitionVariant = "fly" | "fast";
+export type StudyTransitionDirection = "forward" | "reverse";
 
 interface StudyTransitionOverlayProps {
   variant: StudyTransitionVariant;
+  direction?: StudyTransitionDirection;
   onMidpoint: () => void;
   onComplete: () => void;
 }
@@ -97,9 +99,11 @@ function FlyingFudemaru() {
 
 export function StudyTransitionOverlay({
   variant,
+  direction = "forward",
   onMidpoint,
   onComplete,
 }: StudyTransitionOverlayProps) {
+  const [revealed, setRevealed] = useState(false);
   const onMidpointRef = useRef(onMidpoint);
   const onCompleteRef = useRef(onComplete);
 
@@ -111,6 +115,7 @@ export function StudyTransitionOverlay({
   useEffect(() => {
     const cfg = TIMING[variant];
     const tMid = window.setTimeout(() => {
+      setRevealed(true);
       onMidpointRef.current();
     }, cfg.midpointMs);
     const tEnd = window.setTimeout(() => {
@@ -125,7 +130,10 @@ export function StudyTransitionOverlay({
 
   if (variant === "fast") {
     return (
-      <div className={`${styles.overlay} ${styles.fast}`} aria-hidden="true">
+      <div
+        className={`${styles.overlay} ${styles.fast} ${direction === "reverse" ? styles.reverse : ""} ${revealed ? styles.overlayRevealed : ""}`}
+        aria-hidden="true"
+      >
         <div className={`${styles.waveLayer} ${styles.waveSage}`}>
           <svg
             className={styles.waveEdge}
@@ -178,7 +186,10 @@ export function StudyTransitionOverlay({
   }
 
   return (
-    <div className={`${styles.overlay} ${styles.fly}`} aria-hidden="true">
+    <div
+      className={`${styles.overlay} ${styles.fly} ${direction === "reverse" ? styles.reverse : ""} ${revealed ? styles.overlayRevealed : ""}`}
+      aria-hidden="true"
+    >
       <div className={`${styles.waveLayer} ${styles.waveRimmed}`}>
         <svg
           className={styles.waveEdge}

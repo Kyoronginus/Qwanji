@@ -12,6 +12,7 @@ export interface DailyDrillPlan {
   reviewCount: number;
   newCount: number;
   estimatedMinutes: number;
+  reviewFlags?: boolean[];
 }
 
 function hasKanjiOverlap(problem: Problem, usedKanjis: Set<string>): boolean {
@@ -116,6 +117,7 @@ export function planDailyDrill(params: {
   const seenWords = new Set<string>();
   const usedKanjis = new Set<string>();
   const problems: Problem[] = [];
+  const reviewFlags: boolean[] = [];
   let reviewCount = 0;
   let newCount = 0;
 
@@ -128,6 +130,7 @@ export function planDailyDrill(params: {
     seenWords.add(p.word);
     addUsedKanjis(p, usedKanjis);
     problems.push(p);
+    reviewFlags.push(isReview);
     if (isReview) {
       reviewCount++;
     } else {
@@ -146,5 +149,33 @@ export function planDailyDrill(params: {
   }
 
   const estimatedMinutes = Math.max(1, Math.round(problems.length * 0.45));
-  return { problems, reviewCount, newCount, estimatedMinutes };
+  return { problems, reviewCount, newCount, estimatedMinutes, reviewFlags };
+}
+
+/**
+ * あらかじめ作成した毎日のドリル計画（最大20問）の先頭 targetCount 問を切り出す。
+ * 問題数切替時の再抽選を防ぎ、表示と実際の出題内容を一致させる。
+ */
+export function sliceDailyDrillPlan(
+  plan: DailyDrillPlan,
+  targetCount: number
+): DailyDrillPlan {
+  const limit = Math.max(0, targetCount);
+  const problems = plan.problems.slice(0, limit);
+  const reviewFlags = plan.reviewFlags
+    ? plan.reviewFlags.slice(0, limit)
+    : problems.map((_, i) => i < plan.reviewCount);
+
+  let reviewCount = 0;
+  let newCount = 0;
+  for (const isReview of reviewFlags) {
+    if (isReview) {
+      reviewCount++;
+    } else {
+      newCount++;
+    }
+  }
+
+  const estimatedMinutes = Math.max(1, Math.round(problems.length * 0.45));
+  return { problems, reviewCount, newCount, estimatedMinutes, reviewFlags };
 }
