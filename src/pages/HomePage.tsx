@@ -15,16 +15,15 @@ import { SegmentedControl } from "../components/SegmentedControl";
 import { Sidebar } from "../components/Sidebar";
 import type { NavTab } from "../components/Sidebar";
 import { StampBookModal } from "../components/StampBookModal";
-import { formatScopeSummary } from "../core/scope";
+import { formatLevelsSummary } from "../core/scope";
 import type { DailyDrillPlan } from "../core/session";
 import type { ContinuitySummary } from "../core/stamps";
-import type { DrillLoad, GradeProgress, ScopeMode } from "../core/types";
+import type { DrillLoad, GradeProgress } from "../core/types";
 import type { DashboardSummary } from "../platform/repository";
 import styles from "./HomePage.module.css";
 
 interface HomePageProps {
   now: number;
-  scopeMode: ScopeMode;
   summary: DashboardSummary;
   continuity: ContinuitySummary;
   allGradeProgress: GradeProgress[];
@@ -47,7 +46,6 @@ const LOAD_OPTIONS: DrillLoad[] = [5, 10, 20];
 
 export function HomePage({
   now,
-  scopeMode,
   summary,
   continuity,
   allGradeProgress,
@@ -85,7 +83,7 @@ export function HomePage({
     Math.round((continuity.todayCount / continuity.dailyGoal) * 100)
   );
 
-  const targetGradesLabel = formatScopeSummary(targetGrades, scopeMode);
+  const targetGradesLabel = formatLevelsSummary(targetGrades);
   const targetProgressPct =
     targetTotalCount > 0
       ? Math.round((targetLearnedCount / targetTotalCount) * 100)
@@ -362,7 +360,6 @@ export function HomePage({
       {setupModalMode && (
         <DrillSetupModal
           mode={setupModalMode}
-          scopeMode={scopeMode}
           allGradeProgress={allGradeProgress}
           defaultGrades={targetGrades}
           onClose={() => setSetupModalMode(null)}

@@ -6,10 +6,11 @@ import {
   formatTargetGradesSummary,
 } from "../format";
 import {
-  formatScopeLevelFullLabel,
-  formatScopeLevelLabel,
-  formatScopeSummary,
-  sortScopeLevels,
+  ALL_LEVELS,
+  expandLegacyGradesToLevels,
+  formatLevelLabel,
+  formatLevelsSummary,
+  sortLevels,
 } from "../scope";
 
 describe("format helpers", () => {
@@ -22,37 +23,36 @@ describe("format helpers", () => {
     expect(formatRelativeDue(now + 4 * 86_400_000, now)).toBe("4日後");
   });
 
-  it("状態と学年ラベルを正しく変換する", () => {
+  it("状態と統一10段階ラベルを正しく変換する", () => {
     expect(formatCardState(1)).toBe("学習中");
     expect(formatCardState(2)).toBe("復習");
+    expect(formatLevelLabel(100)).toBe("小1");
+    expect(formatLevelLabel(70)).toBe("小4");
+    expect(formatLevelLabel(50)).toBe("小6");
+    expect(formatLevelLabel(40)).toBe("中学基礎");
+    expect(formatLevelLabel(30)).toBe("中学発展");
+    expect(formatLevelLabel(25)).toBe("高校基礎");
+    expect(formatLevelLabel(20)).toBe("高校発展");
     expect(formatGradeLabel(4)).toBe("小4");
-    expect(formatGradeLabel(8)).toBe("中学・常用");
+    expect(formatGradeLabel(8)).toBe("中学・高校");
   });
 
-  it("選択学年を簡潔な範囲表記にまとめる", () => {
-    expect(formatTargetGradesSummary([1, 2, 3])).toBe("小1〜小3");
-    expect(formatTargetGradesSummary([4, 5, 6, 8])).toBe("小4〜中学常用");
-    expect(formatTargetGradesSummary([1, 2, 3, 4, 5, 6, 8])).toBe("全常用漢字");
-    expect(formatTargetGradesSummary([1, 3, 8])).toBe("小1・小3・中学常用");
-    expect(formatTargetGradesSummary([5])).toBe("小5");
-  });
-
-  it("漢検モードのラベル・並び順・範囲表記を正しく扱う", () => {
-    expect(formatScopeLevelLabel(100, "kanken")).toBe("10級");
-    expect(formatScopeLevelLabel(25, "kanken")).toBe("準2級");
-    expect(formatScopeLevelLabel(20, "kanken")).toBe("2級");
-    expect(formatScopeLevelFullLabel(40, "kanken")).toBe("漢検 4級");
-    expect(formatScopeLevelFullLabel(4, "grade")).toBe("小4");
-    expect(sortScopeLevels([20, 40, 25, 30, 100], "kanken")).toEqual([
-      100, 40, 30, 25, 20,
-    ]);
-    expect(formatScopeSummary([70, 60, 50, 40, 30, 25, 20], "kanken")).toBe(
-      "7級〜2級"
+  it("選択範囲を簡潔な表記にまとめ、旧学年コードを10段階へ展開する", () => {
+    expect(sortLevels([20, 40, 25, 30, 100])).toEqual([100, 40, 30, 25, 20]);
+    expect(formatLevelsSummary([100, 90, 80])).toBe("小1〜小3");
+    expect(formatLevelsSummary([70, 60, 50, 40, 30, 25, 20])).toBe(
+      "小4〜高校発展"
     );
-    expect(formatScopeSummary([40, 30, 20], "kanken")).toBe("4級〜3級・2級");
-    expect(
-      formatScopeSummary([100, 90, 80, 70, 60, 50, 40, 30, 25, 20], "kanken")
-    ).toBe("全常用漢字");
-    expect(formatScopeSummary([], "kanken")).toBe("未選択");
+    expect(formatLevelsSummary([40, 30, 20])).toBe(
+      "中学基礎〜中学発展・高校発展"
+    );
+    expect(formatLevelsSummary([...ALL_LEVELS])).toBe("全常用漢字");
+    expect(formatLevelsSummary([])).toBe("未選択");
+    expect(formatTargetGradesSummary([40])).toBe("中学基礎");
+
+    expect(expandLegacyGradesToLevels([4, 5, 6, 8])).toEqual([
+      70, 60, 50, 40, 30, 25, 20,
+    ]);
+    expect(expandLegacyGradesToLevels([1, 3, 25])).toEqual([100, 80, 25]);
   });
 });

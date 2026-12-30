@@ -71,22 +71,16 @@
 }
 
 /* Grade Selection Grid */
-.cardHeadRow {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
-  flex-wrap: wrap;
-}
-
 .gradeGrid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 10px;
 }
 
-.gradeGridKanken {
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+@media (max-width: 960px) {
+  .gradeGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 .gradeCard {
@@ -399,25 +393,29 @@
   color: var(--color-danger);
 }
 
-.creditBlock {
-  padding-top: 14px;
-  border-top: 1px solid rgba(24, 60, 40, 0.07);
+.pageFooter {
   display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.creditTitle {
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 6px 0 12px;
   font-size: 12px;
-  font-weight: 700;
-  color: var(--color-text-secondary);
+  color: var(--color-muted);
 }
 
-.creditText {
-  margin: 0;
-  font-size: 11px;
+.footerLink {
+  padding: 0;
+  border: none;
+  background: transparent;
   color: var(--color-muted);
-  line-height: 1.6;
+  font-size: 12px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.footerLink:hover {
+  color: var(--color-text-secondary);
 }
 
 @media (max-width: 860px) {

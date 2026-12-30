@@ -15,24 +15,21 @@ import type {
     ReviewLog,
     ReviewPace,
     ReviewRating,
-    ScopeMode,
     TestLog,
     TestSessionRecord,
 } from "../core/types";
 import {
-    ALL_KANKEN_LEVELS,
-    DEFAULT_TARGET_GRADES,
-    DEFAULT_TARGET_KANKEN_LEVELS,
+    ALL_LEVELS,
+    DEFAULT_TARGET_LEVELS,
+    expandLegacyGradesToLevels,
     gradeToDefaultKankenLevel,
-    sortScopeLevels,
+    sortLevels,
 } from "../core/scope";
 import type { StampLogEntry } from "../core/stamps";
 import type { BackupPayload } from "./backup";
 
 export const DEFAULT_SETTINGS: AppSettings = {
-    scopeMode: "grade",
-    targetGrades: [...DEFAULT_TARGET_GRADES],
-    targetKankenLevels: [...DEFAULT_TARGET_KANKEN_LEVELS],
+    targetGrades: [...DEFAULT_TARGET_LEVELS],
     dailyNewLimit: 5,
     dailyGoal: 20,
     penOnlyMode: false,
@@ -93,14 +90,6 @@ export class SqliteStudyRepository {
             this.db.run("ROLLBACK");
             throw e;
         }
-    }
-
-    private scopeColumn(mode: ScopeMode): "grade" | "kanken_level" {
-        return mode === "kanken" ? "kanken_level" : "grade";
-    }
-
-    private scopeOrderDir(mode: ScopeMode): "ASC" | "DESC" {
-        return mode === "kanken" ? "DESC" : "ASC";
     }
 
     upsertKanji(kanji: KanjiMeta): void {
@@ -351,14 +340,8 @@ export class SqliteStudyRepository {
         return Number(rows[0].cnt ?? 0);
     }
 
-    findNewProblems(
-        levels: number[],
-        limit = 20,
-        mode: ScopeMode = "grade"
-    ): Problem[] {
+    findNewProblems(levels: number[], limit = 20): Problem[] {
         if (levels.length === 0) return [];
-        const col = this.scopeColumn(mode);
-        const dir = this.scopeOrderDir(mode);
         const placeholders = levels.map(() => "?").join(", ");
         const rows = this.queryAll(
             `SELECT p.id, p.word, p.reading, p.sentence_before, p.sentence_target,
@@ -366,9 +349,9 @@ export class SqliteStudyRepository {
        FROM problems p
        JOIN problem_kanjis pk ON pk.problem_id = p.id
        LEFT JOIN kanji_cards c ON c.char = pk.char
-       WHERE p.${col} IN (${placeholders}) AND c.char IS NULL
+       WHERE p.kanken_level IN (${placeholders}) AND c.char IS NULL
        GROUP BY p.word
-       ORDER BY p.${col} ${dir}, RANDOM()
+       ORDER BY p.kanken_level DESC, RANDOM()
        LIMIT ?`,
             [...levels, limit]
         );
@@ -452,25 +435,28 @@ export class SqliteStudyRepository {
         const raw = this.getSetting("app_settings");
         if (!raw) return { ...DEFAULT_SETTINGS };
         try {
-            const parsed = JSON.parse(raw) as Partial<AppSettings>;
-            const validKanken = Array.isArray(parsed.targetKankenLevels)
-                ? parsed.targetKankenLevels.filter((lv) =>
-                      ALL_KANKEN_LEVELS.includes(lv)
-                  )
-                : [];
+            const parsed = JSON.parse(raw) as Partial<AppSettings> & {
+                scopeMode?: string;
+                targetKankenLevels?: number[];
+            };
+            let targetGrades: number[] = [...DEFAULT_TARGET_LEVELS];
+            if (
+                parsed.scopeMode === "kanken" &&
+                Array.isArray(parsed.targetKankenLevels)
+            ) {
+                const valid = parsed.targetKankenLevels.filter((lv) =>
+                    ALL_LEVELS.includes(lv)
+                );
+                if (valid.length > 0) targetGrades = sortLevels(valid);
+            } else if (
+                Array.isArray(parsed.targetGrades) &&
+                parsed.targetGrades.length > 0
+            ) {
+                const expanded = expandLegacyGradesToLevels(parsed.targetGrades);
+                if (expanded.length > 0) targetGrades = expanded;
+            }
             return {
-                scopeMode:
-                    parsed.scopeMode === "kanken" || parsed.scopeMode === "grade"
-                        ? parsed.scopeMode
-                        : DEFAULT_SETTINGS.scopeMode,
-                targetGrades:
-                    Array.isArray(parsed.targetGrades) && parsed.targetGrades.length > 0
-                        ? parsed.targetGrades
-                        : [...DEFAULT_SETTINGS.targetGrades],
-                targetKankenLevels:
-                    validKanken.length > 0
-                        ? sortScopeLevels(validKanken, "kanken")
-                        : [...DEFAULT_SETTINGS.targetKankenLevels],
+                targetGrades,
                 dailyNewLimit:
                     typeof parsed.dailyNewLimit === "number" && parsed.dailyNewLimit >= 1
                         ? parsed.dailyNewLimit
@@ -522,11 +508,7 @@ export class SqliteStudyRepository {
         this.setSetting("app_settings", JSON.stringify(settings));
     }
 
-    getDashboardSummary(
-        now: number,
-        targetLevels: number[],
-        mode: ScopeMode = "grade"
-    ): DashboardSummary {
+    getDashboardSummary(now: number, targetLevels: number[]): DashboardSummary {
         const startOfDay = new Date(now);
         startOfDay.setHours(0, 0, 0, 0);
 
@@ -542,10 +524,9 @@ export class SqliteStudyRepository {
 
         let totalKanjiInTarget = 0;
         if (targetLevels.length > 0) {
-            const col = this.scopeColumn(mode);
             const placeholders = targetLevels.map(() => "?").join(", ");
             const kanjiRows = this.queryAll(
-                `SELECT COUNT(*) AS cnt FROM kanji WHERE ${col} IN (${placeholders})`,
+                `SELECT COUNT(*) AS cnt FROM kanji WHERE kanken_level IN (${placeholders})`,
                 targetLevels
             );
             totalKanjiInTarget = Number(kanjiRows[0]?.cnt ?? 0);
@@ -582,19 +563,14 @@ export class SqliteStudyRepository {
         }));
     }
 
-    getRandomProblems(
-        levels: number[],
-        limit = 10,
-        mode: ScopeMode = "grade"
-    ): Problem[] {
+    getRandomProblems(levels: number[], limit = 10): Problem[] {
         if (levels.length === 0) return this.getAllProblems(limit);
-        const col = this.scopeColumn(mode);
         const placeholders = levels.map(() => "?").join(", ");
         const rows = this.queryAll(
             `SELECT id, word, reading, sentence_before, sentence_target,
                     sentence_after, definition, grade, kanken_level, source
              FROM problems
-             WHERE ${col} IN (${placeholders})
+             WHERE kanken_level IN (${placeholders})
              GROUP BY word
              ORDER BY RANDOM()
              LIMIT ?`,
@@ -618,23 +594,18 @@ export class SqliteStudyRepository {
         }));
     }
 
-    getGradeProgress(
-        levels: number[] = [4, 5, 6, 8],
-        mode: ScopeMode = "grade"
-    ): GradeProgress[] {
+    getGradeProgress(levels: number[] = [...ALL_LEVELS]): GradeProgress[] {
         if (levels.length === 0) return [];
-        const col = this.scopeColumn(mode);
-        const dir = this.scopeOrderDir(mode);
         const placeholders = levels.map(() => "?").join(", ");
         const rows = this.queryAll(
-            `SELECT k.${col} AS level,
+            `SELECT k.kanken_level AS level,
                     COUNT(*) AS total,
                     COUNT(c.char) AS learned
              FROM kanji k
              LEFT JOIN kanji_cards c ON c.char = k.char
-             WHERE k.${col} IN (${placeholders})
-             GROUP BY k.${col}
-             ORDER BY k.${col} ${dir}`,
+             WHERE k.kanken_level IN (${placeholders})
+             GROUP BY k.kanken_level
+             ORDER BY k.kanken_level DESC`,
             levels
         );
         const byLevel = new Map<number, GradeProgress>();
@@ -651,17 +622,12 @@ export class SqliteStudyRepository {
         );
     }
 
-    getGradeStudyStats(
-        levels: number[] = [1, 2, 3, 4, 5, 6, 8],
-        mode: ScopeMode = "grade"
-    ): GradeStudyStats[] {
+    getGradeStudyStats(levels: number[] = [...ALL_LEVELS]): GradeStudyStats[] {
         if (levels.length === 0) return [];
-        const col = this.scopeColumn(mode);
-        const dir = this.scopeOrderDir(mode);
         const placeholders = levels.map(() => "?").join(", ");
         const rows = this.queryAll(
             `SELECT
-               k.${col} AS level,
+               k.kanken_level AS level,
                COUNT(*) AS total_kanji,
                COUNT(c.char) AS learned_count,
                SUM(CASE WHEN c.state = 2 AND c.scheduled_days >= 21 THEN 1 ELSE 0 END) AS mastered_count,
@@ -687,9 +653,9 @@ export class SqliteStudyRepository {
                FROM test_logs
                GROUP BY char
              ) t ON t.char = k.char
-             WHERE k.${col} IN (${placeholders})
-             GROUP BY k.${col}
-             ORDER BY k.${col} ${dir}`,
+             WHERE k.kanken_level IN (${placeholders})
+             GROUP BY k.kanken_level
+             ORDER BY k.kanken_level DESC`,
             levels
         );
         const byLevel = new Map<number, GradeStudyStats>();
@@ -723,18 +689,14 @@ export class SqliteStudyRepository {
         );
     }
 
-    listRecentTestSessions(
-        limit = 10,
-        mode: ScopeMode = "grade"
-    ): TestSessionRecord[] {
-        const col = this.scopeColumn(mode);
+    listRecentTestSessions(limit = 10): TestSessionRecord[] {
         const rows = this.queryAll(
             `SELECT
                t.session_id AS session_id,
                MAX(t.tested_at) AS tested_at,
                COUNT(*) AS total_chars,
                SUM(t.passed) AS passed_chars,
-               GROUP_CONCAT(DISTINCT k.${col}) AS grades_csv
+               GROUP_CONCAT(DISTINCT k.kanken_level) AS grades_csv
              FROM test_logs t
              JOIN kanji k ON k.char = t.char
              GROUP BY t.session_id
@@ -747,11 +709,10 @@ export class SqliteStudyRepository {
             testedAt: Number(r.tested_at),
             totalChars: Number(r.total_chars ?? 0),
             passedChars: Number(r.passed_chars ?? 0),
-            grades: sortScopeLevels(
+            grades: sortLevels(
                 this.splitCsv(r.grades_csv)
                     .map((s) => Number(s))
-                    .filter((n) => Number.isFinite(n)),
-                mode
+                    .filter((n) => Number.isFinite(n))
             ),
         }));
     }
@@ -827,20 +788,16 @@ export class SqliteStudyRepository {
         return map;
     }
 
-    private getSampleWordsByLevels(
-        levels: number[],
-        mode: ScopeMode = "grade"
-    ): Map<string, string[]> {
+    private getSampleWordsByLevels(levels: number[]): Map<string, string[]> {
         const map = new Map<string, string[]>();
         if (levels.length === 0) return map;
-        const col = this.scopeColumn(mode);
         const placeholders = levels.map(() => "?").join(", ");
         const rows = this.queryAll(
             `SELECT pk.char AS char, p.word AS word
              FROM kanji k
              JOIN problem_kanjis pk ON pk.char = k.char
              JOIN problems p ON p.id = pk.problem_id
-             WHERE k.${col} IN (${placeholders})
+             WHERE k.kanken_level IN (${placeholders})
              GROUP BY pk.char, p.word`,
             levels
         );
@@ -906,13 +863,8 @@ export class SqliteStudyRepository {
         });
     }
 
-    listKanjiCatalog(
-        levels: number[],
-        mode: ScopeMode = "grade"
-    ): KanjiCatalogItem[] {
+    listKanjiCatalog(levels: number[]): KanjiCatalogItem[] {
         if (levels.length === 0) return [];
-        const col = this.scopeColumn(mode);
-        const dir = this.scopeOrderDir(mode);
         const placeholders = levels.map(() => "?").join(", ");
         const rows = this.queryAll(
             `SELECT
@@ -928,21 +880,21 @@ export class SqliteStudyRepository {
                SELECT rl.char, COUNT(*) AS total_reviews, SUM(rl.passed) AS passed_count
                FROM review_logs rl
                JOIN kanji k2 ON k2.char = rl.char
-               WHERE k2.${col} IN (${placeholders})
+               WHERE k2.kanken_level IN (${placeholders})
                GROUP BY rl.char
              ) s ON s.char = k.char
              LEFT JOIN (
                SELECT pk.char, COUNT(DISTINCT pk.problem_id) AS problem_count
                FROM problem_kanjis pk
                JOIN kanji k3 ON k3.char = pk.char
-               WHERE k3.${col} IN (${placeholders})
+               WHERE k3.kanken_level IN (${placeholders})
                GROUP BY pk.char
              ) pc ON pc.char = k.char
-             WHERE k.${col} IN (${placeholders})
-             ORDER BY k.${col} ${dir}, k.stroke_count ASC, k.char ASC`,
+             WHERE k.kanken_level IN (${placeholders})
+             ORDER BY k.kanken_level DESC, k.stroke_count ASC, k.char ASC`,
             [...levels, ...levels, ...levels]
         );
-        const wordsMap = this.getSampleWordsByLevels(levels, mode);
+        const wordsMap = this.getSampleWordsByLevels(levels);
 
         return rows.map((r) => {
             const ch = String(r.char);

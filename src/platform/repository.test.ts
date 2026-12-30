@@ -154,7 +154,7 @@ describe("SqliteStudyRepository", () => {
     expect(repo.getSetting("master_version")).toBe("joyo-v1");
     expect(repo.countProblems()).toBe(2);
     // GROUP BY p.word により同じ熟語は1件にまとまる
-    const newProblems = repo.findNewProblems([5], 10);
+    const newProblems = repo.findNewProblems([60], 10);
     expect(newProblems).toHaveLength(1);
     expect(newProblems[0].word).toBe("修正");
     expect(newProblems[0].definition).toBe("誤りや不備をなおして整えること");
@@ -183,9 +183,7 @@ describe("SqliteStudyRepository", () => {
     );
 
     repo.saveSettings({
-      scopeMode: "grade",
-      targetGrades: [4, 5],
-      targetKankenLevels: [70, 60, 50, 40, 30, 25, 20],
+      targetGrades: [70, 60],
       dailyNewLimit: 10,
       dailyGoal: 20,
       penOnlyMode: true,
@@ -197,9 +195,7 @@ describe("SqliteStudyRepository", () => {
       maxReviewIntervalDays: 365,
     });
     expect(repo.loadSettings()).toEqual({
-      scopeMode: "grade",
-      targetGrades: [4, 5],
-      targetKankenLevels: [70, 60, 50, 40, 30, 25, 20],
+      targetGrades: [70, 60],
       dailyNewLimit: 10,
       dailyGoal: 20,
       penOnlyMode: true,
@@ -325,7 +321,7 @@ describe("SqliteStudyRepository", () => {
     expect(retention[0].passedCount).toBe(1);
     expect(retention[0].totalReviews).toBe(1);
 
-    const catalog = repo.listKanjiCatalog([5]);
+    const catalog = repo.listKanjiCatalog([60]);
     expect(catalog.map((c) => c.char)).toEqual(["修", "復"]);
     expect(catalog[0].card?.char).toBe("修");
     expect(catalog[0].problemCount).toBe(2);
@@ -511,9 +507,9 @@ describe("SqliteStudyRepository", () => {
       }
     );
 
-    const stats = repo.getGradeStudyStats([1, 2, 5]);
+    const stats = repo.getGradeStudyStats([100, 90, 60]);
     expect(stats[0]).toEqual({
-      grade: 1,
+      grade: 100,
       totalKanji: 2,
       learnedCount: 2,
       masteredCount: 1,
@@ -524,7 +520,7 @@ describe("SqliteStudyRepository", () => {
       testPassed: 1,
     });
     expect(stats[1]).toEqual({
-      grade: 2,
+      grade: 90,
       totalKanji: 0,
       learnedCount: 0,
       masteredCount: 0,
@@ -535,7 +531,7 @@ describe("SqliteStudyRepository", () => {
       testPassed: 0,
     });
     expect(stats[2]).toEqual({
-      grade: 5,
+      grade: 60,
       totalKanji: 1,
       learnedCount: 0,
       masteredCount: 0,
@@ -553,14 +549,14 @@ describe("SqliteStudyRepository", () => {
       testedAt: now + 10_000,
       totalChars: 1,
       passedChars: 1,
-      grades: [5],
+      grades: [60],
     });
     expect(sessions[1]).toEqual({
       sessionId: "sess-1",
       testedAt: now + 1000,
       totalChars: 2,
       passedChars: 1,
-      grades: [1],
+      grades: [100],
     });
 
     // バックアップで testLogs が保持・リセット・復元される
@@ -683,7 +679,7 @@ describe("SqliteStudyRepository", () => {
       }
     );
 
-    const g1Catalog = repo.listKanjiCatalog([1]);
+    const g1Catalog = repo.listKanjiCatalog([100]);
     expect(g1Catalog.map((k) => k.char)).toEqual(["日", "本"]);
     expect(g1Catalog[0].sampleWords).toEqual(["日本"]);
     expect(g1Catalog[0].problemCount).toBe(1);
@@ -699,7 +695,7 @@ describe("SqliteStudyRepository", () => {
     expect(byChar.get("修")).toEqual(["修理"]);
   });
 
-  it("漢検モードで中学・常用(grade=8)が 4級(40) と 2級(20) に分離して集計・抽出される", async () => {
+  it("統一10段階コードで中学基礎(40)と高校発展(20)が分離集計され、旧targetGradesも自動移行される", async () => {
     const db = await openMemoryDatabase();
     const repo = new SqliteStudyRepository(db);
 
@@ -748,42 +744,33 @@ describe("SqliteStudyRepository", () => {
           source: "custom",
         },
       ],
-      "kanken-test"
+      "levels-test"
     );
 
     const defaults = repo.loadSettings();
-    expect(defaults.scopeMode).toBe("grade");
-    expect(defaults.targetKankenLevels).toEqual([70, 60, 50, 40, 30, 25, 20]);
+    expect(defaults.targetGrades).toEqual([70, 60, 50, 40, 30, 25, 20]);
 
-    repo.saveSettings({
-      ...defaults,
-      scopeMode: "kanken",
-      targetGrades: [4, 5],
-      targetKankenLevels: [40],
-    });
-    const reloaded = repo.loadSettings();
-    expect(reloaded.scopeMode).toBe("kanken");
-    expect(reloaded.targetGrades).toEqual([4, 5]);
-    expect(reloaded.targetKankenLevels).toEqual([40]);
+    // 旧形式 settings（targetGrades: [4, 5, 6, 8]）が 10 段階へ自動展開される
+    repo.setSetting(
+      "app_settings",
+      JSON.stringify({ targetGrades: [4, 5, 6, 8] })
+    );
+    expect(repo.loadSettings().targetGrades).toEqual([
+      70, 60, 50, 40, 30, 25, 20,
+    ]);
 
-    expect(repo.getGradeProgress([40, 20], "kanken")).toEqual([
+    expect(repo.getGradeProgress([40, 20])).toEqual([
       { grade: 40, learned: 0, total: 1 },
       { grade: 20, learned: 0, total: 1 },
     ]);
-    expect(repo.findNewProblems([40], 10, "kanken").map((p) => p.id)).toEqual([
-      "p_k4",
-    ]);
-    expect(repo.listKanjiCatalog([40], "kanken").map((k) => k.char)).toEqual([
-      "握",
-    ]);
-    expect(repo.listKanjiCatalog([20], "kanken").map((k) => k.char)).toEqual([
-      "串",
-    ]);
+    expect(repo.findNewProblems([40], 10).map((p) => p.id)).toEqual(["p_k4"]);
+    expect(repo.listKanjiCatalog([40]).map((k) => k.char)).toEqual(["握"]);
+    expect(repo.listKanjiCatalog([20]).map((k) => k.char)).toEqual(["串"]);
 
     const now = 1_700_000_000_000;
     repo.saveTestLog({
       id: "tl1",
-      sessionId: "s-kanken",
+      sessionId: "s-levels",
       char: "握",
       problemId: "p_k4",
       testedAt: now,
@@ -793,7 +780,7 @@ describe("SqliteStudyRepository", () => {
     });
     repo.saveTestLog({
       id: "tl2",
-      sessionId: "s-kanken",
+      sessionId: "s-levels",
       char: "串",
       problemId: "p_k2",
       testedAt: now,
@@ -802,10 +789,10 @@ describe("SqliteStudyRepository", () => {
       overridden: false,
     });
 
-    const sessions = repo.listRecentTestSessions(5, "kanken");
+    const sessions = repo.listRecentTestSessions(5);
     expect(sessions[0].grades).toEqual([40, 20]);
 
-    const stats = repo.getGradeStudyStats([40, 20], "kanken");
+    const stats = repo.getGradeStudyStats([40, 20]);
     expect(stats[0]).toMatchObject({
       grade: 40,
       totalKanji: 1,
@@ -890,7 +877,7 @@ describe("SqliteStudyRepository", () => {
       "joyo-v4"
     );
 
-    expect(repo.listKanjiCatalog([40], "kanken").map((k) => k.char)).toEqual([
+    expect(repo.listKanjiCatalog([40]).map((k) => k.char)).toEqual([
       "握",
     ]);
   });

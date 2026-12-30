@@ -1,4 +1,4 @@
-import { formatScopeLevelLabel, formatScopeSummary } from "./scope";
+import { formatLevelLabel, formatLevelsSummary } from "./scope";
 import type { CardState } from "./types";
 
 export function formatRelativeDue(dueMs: number, nowMs: number): string {
@@ -33,14 +33,14 @@ export function formatCardState(state: CardState): string {
 }
 
 export function formatGradeLabel(grade: number): string {
-  return formatScopeLevelLabel(grade, "grade");
+  return formatLevelLabel(grade);
 }
 
 /**
- * 選択中の学年配列を短い範囲表記へまとめる（例: [1,2,3] -> "小1〜小3", [4,5,6,8] -> "小4〜中学常用"）。
+ * 選択中の学年・段階配列を短い範囲表記へまとめる。
  */
 export function formatTargetGradesSummary(grades: number[]): string {
-  return formatScopeSummary(grades, "grade");
+  return formatLevelsSummary(grades);
 }
 
 export function formatDuration(ms: number): string {

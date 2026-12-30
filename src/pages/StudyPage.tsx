@@ -12,10 +12,7 @@ import {
 import { KanjiCanvas } from "../components/KanjiCanvas";
 import { WordPopover } from "../components/WordPopover";
 import { formatRelativeDue } from "../core/format";
-import {
-  formatScopeLevelLabel,
-  gradeToDefaultKankenLevel,
-} from "../core/scope";
+import { formatLevelLabel, gradeToDefaultKankenLevel } from "../core/scope";
 import { decideRating, scheduleKanjiReview } from "../core/srs";
 import type {
   AppSettings,
@@ -369,12 +366,9 @@ export function StudyPage({
             />
             <section className={styles.promptCard} aria-label="問題文">
               <div className={styles.promptMeta}>
-                {formatScopeLevelLabel(
-                  settings.scopeMode === "kanken"
-                    ? (problem.kankenLevel ??
-                      gradeToDefaultKankenLevel(problem.grade))
-                    : problem.grade,
-                  settings.scopeMode
+                {formatLevelLabel(
+                  problem.kankenLevel ??
+                    gradeToDefaultKankenLevel(problem.grade)
                 )}{" "}
                 ・{" "}
                 {recordSrs

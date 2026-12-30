@@ -1,14 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import type React from "react";
 import { IconCheck, IconDownload, IconUpload } from "../components/Icons";
+import { LicensesModal } from "../components/LicensesModal";
 import { SegmentedControl } from "../components/SegmentedControl";
 import { Sidebar } from "../components/Sidebar";
 import type { NavTab } from "../components/Sidebar";
-import {
-  formatScopeLevelLabel,
-  getActiveTargetLevels,
-  sortScopeLevels,
-} from "../core/scope";
+import { formatLevelLabel, sortLevels } from "../core/scope";
 import { previewReviewIntervals } from "../core/srs";
 import type { ReviewIntervalPreview } from "../core/srs";
 import type {
@@ -18,7 +15,6 @@ import type {
   JudgeStrictness,
   MaxReviewIntervalDays,
   ReviewPace,
-  ScopeMode,
 } from "../core/types";
 import { exportBackupJson, parseBackupJson } from "../platform/backup";
 import type { BackupPayload } from "../platform/backup";
@@ -46,11 +42,6 @@ const MAX_INTERVAL_OPTIONS: Array<{ value: MaxReviewIntervalDays; label: string 
   { value: 90, label: "3ヶ月" },
   { value: 180, label: "6ヶ月" },
   { value: 365, label: "1年" },
-];
-
-const SCOPE_MODE_OPTIONS: Array<{ value: ScopeMode; label: string }> = [
-  { value: "grade", label: "学年別" },
-  { value: "kanken", label: "漢検" },
 ];
 
 interface SettingsPageProps {
@@ -84,6 +75,7 @@ export function SettingsPage({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [licensesOpen, setLicensesOpen] = useState(false);
   const [intervalPreview, setIntervalPreview] =
     useState<ReviewIntervalPreview | null>(null);
 
@@ -105,24 +97,16 @@ export function SettingsPage({
     settings.maxReviewIntervalDays,
   ]);
 
-  const activeLevels = getActiveTargetLevels(settings);
-
   const toggleLevel = (level: number) => {
-    const mode = settings.scopeMode;
-    const exists = activeLevels.includes(level);
+    const exists = settings.targetGrades.includes(level);
     // 最低1区分は残す
-    if (exists && activeLevels.length <= 1) return;
-    const nextLevels = sortScopeLevels(
+    if (exists && settings.targetGrades.length <= 1) return;
+    const nextLevels = sortLevels(
       exists
-        ? activeLevels.filter((g) => g !== level)
-        : [...activeLevels, level],
-      mode
+        ? settings.targetGrades.filter((g) => g !== level)
+        : [...settings.targetGrades, level]
     );
-    if (mode === "kanken") {
-      void onUpdateSettings({ ...settings, targetKankenLevels: nextLevels });
-    } else {
-      void onUpdateSettings({ ...settings, targetGrades: nextLevels });
-    }
+    void onUpdateSettings({ ...settings, targetGrades: nextLevels });
   };
 
   const handleExport = async () => {
@@ -192,38 +176,18 @@ export function SettingsPage({
             <h1 className={styles.title}>設定</h1>
           </header>
 
-          {/* Card 1: 出題範囲・分類モード */}
+          {/* Card 1: 出題する学年・段階 */}
           <section className={styles.card}>
-            <div className={styles.cardHeadRow}>
-              <div className={styles.cardHead}>
-                <h2 className={styles.cardTitle}>出題する範囲</h2>
-                <p className={styles.cardSub}>
-                  {settings.scopeMode === "kanken"
-                    ? "漢検10級〜2級の分類で全画面を表示します。学年別の選択範囲は別で保持されます。"
-                    : "小1〜中学・常用の分類で全画面を表示します。漢検モードの選択範囲は別で保持されます。"}
-                </p>
-              </div>
-              <SegmentedControl
-                ariaLabel="分類モード"
-                value={settings.scopeMode}
-                onChange={(nextMode) => {
-                  if (settings.scopeMode === nextMode) return;
-                  void onUpdateSettings({
-                    ...settings,
-                    scopeMode: nextMode,
-                  });
-                }}
-                options={SCOPE_MODE_OPTIONS}
-              />
+            <div className={styles.cardHead}>
+              <h2 className={styles.cardTitle}>出題する学年・段階</h2>
+              <p className={styles.cardSub}>
+                「今日のドリル」や「新出漢字」で出題する範囲を複数選択できます（最低1つ）。
+              </p>
             </div>
 
-            <div
-              className={`${styles.gradeGrid} ${
-                settings.scopeMode === "kanken" ? styles.gradeGridKanken : ""
-              }`}
-            >
+            <div className={styles.gradeGrid}>
               {allGradeProgress.map((gp) => {
-                const selected = activeLevels.includes(gp.grade);
+                const selected = settings.targetGrades.includes(gp.grade);
                 return (
                   <button
                     key={gp.grade}
@@ -236,7 +200,7 @@ export function SettingsPage({
                   >
                     <div className={styles.gradeCardTop}>
                       <span className={styles.gradeName}>
-                        {formatScopeLevelLabel(gp.grade, settings.scopeMode)}
+                        {formatLevelLabel(gp.grade)}
                       </span>
                       <span
                         className={`${styles.checkBadge} ${
@@ -554,17 +518,25 @@ export function SettingsPage({
 
             {status && <p className={styles.statusMessage}>{status}</p>}
             {error && <p className={styles.errorMessage}>{error}</p>}
-
-            <div className={styles.creditBlock}>
-              <div className={styles.creditTitle}>収録データ・ライセンス</div>
-              <p className={styles.creditText}>
-                KANJIDIC2 (EDRDG, CC BY-SA 4.0) / KanjiVG (Ulrich Apel, CC BY-SA 3.0) /
-                graded-vocab-ja (CC BY 4.0) / yomi-dict (Apache-2.0) / Tatoeba (CC BY 2.0)
-              </p>
-            </div>
           </section>
+
+          <footer className={styles.pageFooter}>
+            <span>Qwanji</span>
+            <span aria-hidden="true">·</span>
+            <button
+              type="button"
+              className={styles.footerLink}
+              onClick={() => setLicensesOpen(true)}
+            >
+              サードパーティライセンス
+            </button>
+          </footer>
         </div>
       </main>
+
+      {licensesOpen && (
+        <LicensesModal onClose={() => setLicensesOpen(false)} />
+      )}
     </div>
   );
 }

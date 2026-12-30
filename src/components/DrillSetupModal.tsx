@@ -1,9 +1,6 @@
 import { useEffect, useState } from "react";
-import {
-  formatScopeLevelLabel,
-  formatScopeSummary,
-} from "../core/scope";
-import type { DrillLoad, GradeProgress, ScopeMode } from "../core/types";
+import { formatLevelLabel, formatLevelsSummary } from "../core/scope";
+import type { DrillLoad, GradeProgress } from "../core/types";
 import { IconArrowRight, IconClose } from "./Icons";
 import { SegmentedControl } from "./SegmentedControl";
 import styles from "./DrillSetupModal.module.css";
@@ -12,7 +9,6 @@ export type DrillSetupMode = "random" | "new";
 
 interface DrillSetupModalProps {
   mode: DrillSetupMode;
-  scopeMode: ScopeMode;
   allGradeProgress: GradeProgress[];
   defaultGrades: number[];
   onClose: () => void;
@@ -48,7 +44,6 @@ function resolveInitialGrades(
 
 export function DrillSetupModal({
   mode,
-  scopeMode,
   allGradeProgress,
   defaultGrades,
   onClose,
@@ -134,9 +129,7 @@ export function DrillSetupModal({
 
         <section className={styles.section}>
           <div className={styles.sectionHeader}>
-            <span className={styles.sectionLabel}>
-              {scopeMode === "kanken" ? "出題する級" : "出題する学年"}
-            </span>
+            <span className={styles.sectionLabel}>出題する学年・段階</span>
             <div className={styles.shortcutRow}>
               <button
                 type="button"
@@ -155,11 +148,7 @@ export function DrillSetupModal({
             </div>
           </div>
 
-          <div
-            className={`${styles.gradeGrid} ${
-              scopeMode === "kanken" ? styles.gradeGridKanken : ""
-            }`}
-          >
+          <div className={styles.gradeGrid}>
             {allGradeProgress.map((gp) => {
               const remaining = getRemaining(gp);
               const disabled = isRandom ? gp.total === 0 : remaining === 0;
@@ -177,7 +166,7 @@ export function DrillSetupModal({
                   onClick={() => toggleGrade(gp.grade)}
                 >
                   <span className={styles.gradeName}>
-                    {formatScopeLevelLabel(gp.grade, scopeMode)}
+                    {formatLevelLabel(gp.grade)}
                   </span>
                   <span className={styles.gradeMeta}>
                     {isRandom
@@ -193,8 +182,7 @@ export function DrillSetupModal({
 
           <div className={styles.summaryStrip}>
             <span>
-              出題範囲：
-              <strong>{formatScopeSummary(selectedGrades, scopeMode)}</strong>
+              出題範囲：<strong>{formatLevelsSummary(selectedGrades)}</strong>
             </span>
             <span className={styles.summaryCount}>
               {isRandom

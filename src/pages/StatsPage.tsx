@@ -3,17 +3,13 @@ import { IconChevron } from "../components/Icons";
 import { SegmentedControl } from "../components/SegmentedControl";
 import { Sidebar } from "../components/Sidebar";
 import type { NavTab } from "../components/Sidebar";
-import {
-  formatScopeLevelLabel,
-  formatScopeSummary,
-} from "../core/scope";
+import { formatLevelLabel, formatLevelsSummary } from "../core/scope";
 import { formatAccuracy } from "../core/retention";
-import type { GradeStudyStats, ScopeMode, TestSessionRecord } from "../core/types";
+import type { GradeStudyStats, TestSessionRecord } from "../core/types";
 import styles from "./StatsPage.module.css";
 
 interface StatsPageProps {
   now: number;
-  scopeMode: ScopeMode;
   dueCount: number;
   learnedCount: number;
   gradeStats: GradeStudyStats[];
@@ -33,7 +29,6 @@ function formatShortDate(ms: number): string {
 
 export function StatsPage({
   now,
-  scopeMode,
   dueCount,
   learnedCount,
   gradeStats,
@@ -42,7 +37,6 @@ export function StatsPage({
   onOpenGrade,
 }: StatsPageProps) {
   const [mode, setMode] = useState<StatsMode>("study");
-  const unitLabel = scopeMode === "kanken" ? "級" : "学年";
 
   const totals = gradeStats.reduce(
     (acc, row) => ({
@@ -139,11 +133,11 @@ export function StatsPage({
 
             <section
               className={styles.tableCard}
-              aria-label={`${unitLabel}別の習得と正答率`}
+              aria-label="学年・段階別の習得と正答率"
             >
               <div className={styles.cardHeader}>
                 <h2 className={styles.cardTitle}>
-                  {unitLabel}別の習得・正答率
+                  学年・段階別の習得・正答率
                 </h2>
                 <div className={styles.legend}>
                   <span className={styles.legendItem}>
@@ -162,7 +156,7 @@ export function StatsPage({
               </div>
 
               <div className={styles.studyHead}>
-                <span>{unitLabel}</span>
+                <span>学年・段階</span>
                 <span>到達状況</span>
                 <span className={styles.alignRight}>定着</span>
                 <span className={styles.alignRight}>概算正答率</span>
@@ -187,7 +181,7 @@ export function StatsPage({
                       onClick={() => onOpenGrade(row.grade)}
                     >
                       <span className={styles.gradeLabel}>
-                        {formatScopeLevelLabel(row.grade, scopeMode)}
+                        {formatLevelLabel(row.grade)}
                       </span>
 
                       <div className={styles.progressCell}>
@@ -251,13 +245,12 @@ export function StatsPage({
               </div>
 
               <div className={styles.kpiCard}>
-                <span className={styles.kpiLabel}>受験済み{unitLabel}</span>
+                <span className={styles.kpiLabel}>受験済み区分</span>
                 <div className={`${styles.kpiValue} ${styles.kpiAccent}`}>
                   {totals.testedGrades}
                   <span className={styles.kpiUnit}>
                     {" "}
-                    / {gradeStats.length}
-                    {unitLabel}
+                    / {gradeStats.length}区分
                   </span>
                 </div>
                 <span className={styles.kpiSub}>1字以上解答</span>
@@ -267,11 +260,11 @@ export function StatsPage({
             <div className={styles.testSplit}>
               <section
                 className={styles.tableCard}
-                aria-label={`${unitLabel}別の力だめし正答率`}
+                aria-label="学年・段階別の力だめし正答率"
               >
                 <div className={styles.cardHeader}>
                   <h2 className={styles.cardTitle}>
-                    {unitLabel}別の力だめし正答率
+                    学年・段階別の力だめし正答率
                   </h2>
                 </div>
 
@@ -284,7 +277,7 @@ export function StatsPage({
                     return (
                       <div key={row.grade} className={styles.testGradeRow}>
                         <span className={styles.gradeLabel}>
-                          {formatScopeLevelLabel(row.grade, scopeMode)}
+                          {formatLevelLabel(row.grade)}
                         </span>
                         <div className={styles.progressTrack} aria-hidden="true">
                           <div
@@ -332,7 +325,7 @@ export function StatsPage({
                             {formatShortDate(session.testedAt)}
                           </span>
                           <span className={styles.historyScope}>
-                            {formatScopeSummary(session.grades, scopeMode)}
+                            {formatLevelsSummary(session.grades)}
                           </span>
                           <span className={`${styles.monoMuted} ${styles.alignRight}`}>
                             {session.passedChars}/{session.totalChars}字

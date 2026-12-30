@@ -10,12 +10,11 @@ import {
 } from "../core/retention";
 import type { CatalogStatus } from "../core/retention";
 import {
-  formatScopeLevelFullLabel,
-  formatScopeLevelLabel,
-  getAllScopeLevels,
-  getScopeSectionGroup,
+  ALL_LEVELS,
+  formatLevelLabel,
+  getLevelSectionGroup,
 } from "../core/scope";
-import type { GradeProgress, KanjiCatalogItem, ScopeMode } from "../core/types";
+import type { GradeProgress, KanjiCatalogItem } from "../core/types";
 import styles from "./KanjiIndexPage.module.css";
 
 interface KanjiGridTileProps {
@@ -61,13 +60,12 @@ export type SelectedLevel = number | "all";
 
 interface KanjiIndexPageProps {
   now: number;
-  scopeMode: ScopeMode;
   dueCount: number;
   learnedCount: number;
   allGradeProgress: GradeProgress[];
   initialLevel?: SelectedLevel;
   initialChar?: string | null;
-  loadCatalog: (levels: number[], mode: ScopeMode) => KanjiCatalogItem[];
+  loadCatalog: (levels: number[]) => KanjiCatalogItem[];
   onSelectTab: (tab: NavTab) => void;
   onPracticeChar: (char: string) => void;
   onChangeLevel?: (level: SelectedLevel) => void;
@@ -103,8 +101,8 @@ function statusLabel(status: CatalogStatus): string {
   }
 }
 
-function levelsForSelection(selected: SelectedLevel, mode: ScopeMode): number[] {
-  return selected === "all" ? getAllScopeLevels(mode) : [selected];
+function levelsForSelection(selected: SelectedLevel): number[] {
+  return selected === "all" ? [...ALL_LEVELS] : [selected];
 }
 
 function cacheKeyFor(selected: SelectedLevel): string {
@@ -113,7 +111,6 @@ function cacheKeyFor(selected: SelectedLevel): string {
 
 export function KanjiIndexPage({
   now,
-  scopeMode,
   dueCount,
   learnedCount,
   allGradeProgress,
@@ -124,8 +121,7 @@ export function KanjiIndexPage({
   onPracticeChar,
   onChangeLevel,
 }: KanjiIndexPageProps) {
-  const defaultLevel: SelectedLevel =
-    initialLevel ?? (scopeMode === "kanken" ? 40 : 4);
+  const defaultLevel: SelectedLevel = initialLevel ?? 70;
   const [selectedLevel, setSelectedLevel] = useState<SelectedLevel>(defaultLevel);
   const [menuOpen, setMenuOpen] = useState(false);
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
@@ -134,19 +130,14 @@ export function KanjiIndexPage({
   const [selectedChar, setSelectedChar] = useState<string | null>(initialChar);
 
   const [cacheState, setCacheState] = useState<{
-    loadCatalog: (levels: number[], mode: ScopeMode) => KanjiCatalogItem[];
-    scopeMode: ScopeMode;
+    loadCatalog: (levels: number[]) => KanjiCatalogItem[];
     now: number;
     entries: Partial<Record<string, KanjiCatalogItem[]>>;
   }>(() => ({
     loadCatalog,
-    scopeMode,
     now,
     entries: {
-      [cacheKeyFor(defaultLevel)]: loadCatalog(
-        levelsForSelection(defaultLevel, scopeMode),
-        scopeMode
-      ),
+      [cacheKeyFor(defaultLevel)]: loadCatalog(levelsForSelection(defaultLevel)),
     },
   }));
 
@@ -169,9 +160,7 @@ export function KanjiIndexPage({
   }, []);
 
   const isCacheValid =
-    cacheState.loadCatalog === loadCatalog &&
-    cacheState.scopeMode === scopeMode &&
-    cacheState.now === now;
+    cacheState.loadCatalog === loadCatalog && cacheState.now === now;
 
   const handleSelectLevel = useCallback(
     (nextLevel: SelectedLevel) => {
@@ -184,16 +173,12 @@ export function KanjiIndexPage({
       if (isCacheValid && cacheState.entries[key]) {
         return;
       }
-      const loaded = loadCatalog(levelsForSelection(nextLevel, scopeMode), scopeMode);
+      const loaded = loadCatalog(levelsForSelection(nextLevel));
       setCacheState((prev) => {
-        const sameKey =
-          prev.loadCatalog === loadCatalog &&
-          prev.scopeMode === scopeMode &&
-          prev.now === now;
+        const sameKey = prev.loadCatalog === loadCatalog && prev.now === now;
         const base = sameKey ? prev.entries : {};
         return {
           loadCatalog,
-          scopeMode,
           now,
           entries: {
             ...base,
@@ -202,15 +187,7 @@ export function KanjiIndexPage({
         };
       });
     },
-    [
-      isCacheValid,
-      cacheState.entries,
-      loadCatalog,
-      scopeMode,
-      now,
-      resetScroll,
-      onChangeLevel,
-    ]
+    [isCacheValid, cacheState.entries, loadCatalog, now, resetScroll, onChangeLevel]
   );
 
   useEffect(() => {
@@ -277,8 +254,8 @@ export function KanjiIndexPage({
   }, []);
 
   const currentLevels = useMemo(
-    () => levelsForSelection(selectedLevel, scopeMode),
-    [selectedLevel, scopeMode]
+    () => levelsForSelection(selectedLevel),
+    [selectedLevel]
   );
 
   const catalog = useMemo(() => {
@@ -287,8 +264,8 @@ export function KanjiIndexPage({
       const cached = cacheState.entries[key];
       if (cached) return cached;
     }
-    return loadCatalog(currentLevels, scopeMode);
-  }, [isCacheValid, cacheState.entries, selectedLevel, loadCatalog, currentLevels, scopeMode]);
+    return loadCatalog(currentLevels);
+  }, [isCacheValid, cacheState.entries, selectedLevel, loadCatalog, currentLevels]);
 
   const enrichedCatalog = useMemo(
     () =>
@@ -367,17 +344,15 @@ export function KanjiIndexPage({
   const totalAllLearned = allGradeProgress.reduce((sum, gp) => sum + gp.learned, 0);
 
   const selectedLabel =
-    selectedLevel === "all"
-      ? "すべて"
-      : formatScopeLevelFullLabel(selectedLevel, scopeMode);
+    selectedLevel === "all" ? "すべて" : formatLevelLabel(selectedLevel);
   const selectedTotal =
     selectedLevel === "all" ? totalAllKanji : catalog.length;
 
   const elementaryRows = allGradeProgress.filter(
-    (gp) => getScopeSectionGroup(gp.grade, scopeMode) === "elementary"
+    (gp) => getLevelSectionGroup(gp.grade) === "elementary"
   );
   const secondaryRows = allGradeProgress.filter(
-    (gp) => getScopeSectionGroup(gp.grade, scopeMode) === "secondary"
+    (gp) => getLevelSectionGroup(gp.grade) === "secondary"
   );
 
   const detailDue =
@@ -403,7 +378,7 @@ export function KanjiIndexPage({
           <span className={styles.menuCheck} aria-hidden="true">
             {active && <IconCheck size={14} />}
           </span>
-          <span>{formatScopeLevelFullLabel(gp.grade, scopeMode)}</span>
+          <span>{formatLevelLabel(gp.grade)}</span>
         </span>
         <span className={styles.menuItemRight}>
           <span className={styles.menuProgressTrack} aria-hidden="true">
@@ -460,7 +435,7 @@ export function KanjiIndexPage({
                 <div
                   className={styles.popupMenu}
                   role="listbox"
-                  aria-label={scopeMode === "kanken" ? "漢検級の選択" : "学年の選択"}
+                  aria-label="学年・段階の選択"
                 >
                   <button
                     type="button"
@@ -483,15 +458,11 @@ export function KanjiIndexPage({
                   </button>
 
                   <div className={styles.menuDivider} />
-                  <div className={styles.menuSectionLabel}>
-                    {scopeMode === "kanken" ? "小学範囲" : "小学校"}
-                  </div>
+                  <div className={styles.menuSectionLabel}>小学校</div>
                   {elementaryRows.map(renderMenuItem)}
 
                   <div className={styles.menuDivider} />
-                  <div className={styles.menuSectionLabel}>
-                    {scopeMode === "kanken" ? "中学・高校範囲" : "中学校以降"}
-                  </div>
+                  <div className={styles.menuSectionLabel}>中学・高校</div>
                   {secondaryRows.map(renderMenuItem)}
                 </div>
               )}
@@ -587,11 +558,7 @@ export function KanjiIndexPage({
                     {statusLabel(detailStatus)}
                   </span>
                   <span className={styles.strokeMeta}>
-                    {formatScopeLevelLabel(
-                      scopeMode === "kanken" ? detail.kankenLevel : detail.grade,
-                      scopeMode
-                    )}{" "}
-                    ・ {detail.strokeCount}画
+                    {formatLevelLabel(detail.kankenLevel)} ・ {detail.strokeCount}画
                   </span>
                 </div>
 

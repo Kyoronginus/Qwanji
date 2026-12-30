@@ -6,8 +6,6 @@ export interface InkPoint {
   t: number; // ミリ秒タイムスタンプ（ML Kit 用）
 }
 
-export type ScopeMode = "grade" | "kanken";
-
 export interface KanjiMeta {
   char: string;
   grade: number;
@@ -103,9 +101,7 @@ export type BacklogOrder = "easiest_first" | "oldest_first";
 export type MaxReviewIntervalDays = 90 | 180 | 365;
 
 export interface AppSettings {
-  scopeMode: ScopeMode;
   targetGrades: number[];
-  targetKankenLevels: number[];
   dailyNewLimit: number;
   dailyGoal: number;
   penOnlyMode: boolean;
