@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Fudemaru } from "../components/Fudemaru";
 import type { FudemaruMood } from "../components/Fudemaru";
 import { IconArrowRight, IconCheck } from "../components/Icons";
+import { WordPopover } from "../components/WordPopover";
 import { formatDuration } from "../core/format";
 import type { ContinuitySummary } from "../core/stamps";
 import type { SessionProblemResult, SessionSummary } from "../core/types";
@@ -57,7 +58,10 @@ export function ResultPage({
   onBackHome,
   onContinueDrill,
 }: ResultPageProps) {
-  const [expandedCards, setExpandedCards] = useState<Record<number, boolean>>({});
+  const [activePopover, setActivePopover] = useState<{
+    index: number;
+    anchorEl: HTMLElement;
+  } | null>(null);
   const isTestMode = Boolean(summary.isTestMode);
   const hasAnyDefinition = summary.problemResults.some((p) =>
     Boolean(p.definition)
@@ -181,7 +185,7 @@ export function ResultPage({
             {summary.problemResults.map((problem, idx) => {
               const dueText = !isTestMode ? formatDueSummary(problem) : "";
               const hasDef = Boolean(problem.definition);
-              const isExpanded = Boolean(expandedCards[idx]);
+              const isActive = activePopover?.index === idx;
 
               const content = (
                 <>
@@ -204,12 +208,6 @@ export function ResultPage({
                   </div>
 
                   {dueText && <div className={styles.wordDue}>{dueText}</div>}
-
-                  {isExpanded && problem.definition && (
-                    <div className={styles.wordDefinition}>
-                      {problem.definition}
-                    </div>
-                  )}
                 </>
               );
 
@@ -218,16 +216,23 @@ export function ResultPage({
                   <button
                     key={`${problem.problemId}-${idx}`}
                     type="button"
-                    aria-expanded={isExpanded}
+                    aria-expanded={isActive}
+                    aria-controls={isActive ? "result-word-popover" : undefined}
                     className={`${styles.wordCard} ${styles.wordCardInteractive} ${
                       problem.allPassed ? styles.wordCardPass : styles.wordCardFail
+                    } ${
+                      isActive
+                        ? problem.allPassed
+                          ? styles.wordCardActivePass
+                          : styles.wordCardActiveFail
+                        : ""
                     }`}
-                    onClick={() =>
-                      setExpandedCards((prev) => ({
-                        ...prev,
-                        [idx]: !prev[idx],
-                      }))
-                    }
+                    onClick={(e) => {
+                      const target = e.currentTarget;
+                      setActivePopover((prev) =>
+                        prev?.index === idx ? null : { index: idx, anchorEl: target }
+                      );
+                    }}
                   >
                     {content}
                   </button>
@@ -272,6 +277,18 @@ export function ResultPage({
           </button>
         </footer>
       </div>
+
+      {activePopover && summary.problemResults[activePopover.index]?.definition && (
+        <WordPopover
+          key={activePopover.index}
+          id="result-word-popover"
+          anchorEl={activePopover.anchorEl}
+          word={summary.problemResults[activePopover.index].word}
+          reading={summary.problemResults[activePopover.index].reading}
+          definition={summary.problemResults[activePopover.index].definition!}
+          onClose={() => setActivePopover(null)}
+        />
+      )}
     </main>
   );
 }

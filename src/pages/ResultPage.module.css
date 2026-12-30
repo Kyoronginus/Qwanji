@@ -239,11 +239,19 @@
 
 .wordCardInteractive {
   cursor: pointer;
-  transition: border-color 140ms ease, background-color 140ms ease;
+  transition: border-color 140ms ease, background-color 140ms ease, box-shadow 140ms ease;
 }
 
 .wordCardInteractive:hover {
   border-color: rgba(24, 60, 40, 0.24);
+}
+
+.wordCardActivePass {
+  box-shadow: 0 0 0 2px rgba(24, 152, 72, 0.42);
+}
+
+.wordCardActiveFail {
+  box-shadow: 0 0 0 2px rgba(220, 76, 52, 0.42);
 }
 
 .wordCardPass {
@@ -324,15 +332,6 @@
   font-variant-numeric: tabular-nums;
   font-size: 11px;
   color: var(--color-muted);
-}
-
-.wordDefinition {
-  margin-top: 2px;
-  padding-top: 6px;
-  border-top: 1px dashed rgba(24, 60, 40, 0.14);
-  font-size: 12px;
-  line-height: 1.45;
-  color: var(--color-text-secondary);
 }
 
 .actions {

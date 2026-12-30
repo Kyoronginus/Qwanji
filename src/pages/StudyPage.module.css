@@ -153,30 +153,17 @@
   border-bottom-color: var(--color-accent);
 }
 
-.hintRow {
-  margin-top: 4px;
-  padding-top: 6px;
-  border-top: 1px dashed var(--color-border);
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  font-size: 13px;
-  line-height: 1.45;
-  color: var(--color-text-secondary);
+.targetHintButtonActive {
+  border-bottom-color: var(--color-accent);
 }
 
-.hintBadge {
-  flex-shrink: 0;
-  padding: 1px 6px;
+.readingHighlight.targetHintButtonActive {
+  background-color: #dcf0c9;
+}
+
+.revealedTarget.targetHintButtonActive {
+  background-color: rgba(24, 152, 72, 0.09);
   border-radius: 6px;
-  background-color: var(--color-surface-subtle);
-  color: var(--color-muted);
-  font-size: 11px;
-  font-weight: 700;
-}
-
-.hintText {
-  color: var(--color-text-secondary);
 }
 
 .charPass {

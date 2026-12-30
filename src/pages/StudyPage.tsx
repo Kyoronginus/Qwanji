@@ -10,6 +10,7 @@ import {
   IconPen,
 } from "../components/Icons";
 import { KanjiCanvas } from "../components/KanjiCanvas";
+import { WordPopover } from "../components/WordPopover";
 import { formatRelativeDue } from "../core/format";
 import {
   formatScopeLevelLabel,
@@ -84,7 +85,7 @@ export function StudyPage({
   const [index, setIndex] = useState(0);
   const [penOnly, setPenOnly] = useState(settings.penOnlyMode);
   const [showGuide, setShowGuide] = useState(settings.showGuide);
-  const [showHint, setShowHint] = useState(false);
+  const [hintAnchor, setHintAnchor] = useState<HTMLElement | null>(null);
   const [strokesMap, setStrokesMap] = useState<Record<number, Point[][]>>({});
   const [inkMap, setInkMap] = useState<Record<number, InkPoint[][]>>({});
   const [results, setResults] = useState<JudgeResult[] | null>(null);
@@ -170,6 +171,7 @@ export function StudyPage({
   // 未記入のまま押した場合もそのまま「未記入（不正解）」として判定・答え合わせへ進む
   const handleJudge = async () => {
     if (isJudging) return;
+    setHintAnchor(null);
     setIsJudging(true);
     try {
       const judged = await Promise.all(
@@ -311,7 +313,7 @@ export function StudyPage({
     setStrokesMap({});
     setInkMap({});
     setShowGuide(settings.showGuide);
-    setShowHint(false);
+    setHintAnchor(null);
     setResults(null);
     setOverriddenSet({});
     setDuePreviews([]);
@@ -387,9 +389,13 @@ export function StudyPage({
                   problem.definition ? (
                     <button
                       type="button"
-                      className={`${styles.readingHighlight} ${styles.targetHintButton}`}
-                      aria-expanded={showHint}
-                      onClick={() => setShowHint((v) => !v)}
+                      className={`${styles.readingHighlight} ${styles.targetHintButton} ${hintAnchor ? styles.targetHintButtonActive : ""}`}
+                      aria-expanded={hintAnchor !== null}
+                      aria-controls={hintAnchor ? "study-word-popover" : undefined}
+                      onClick={(e) => {
+                        const target = e.currentTarget;
+                        setHintAnchor((prev) => (prev ? null : target));
+                      }}
                     >
                       {problem.reading}
                     </button>
@@ -399,9 +405,13 @@ export function StudyPage({
                 ) : problem.definition ? (
                   <button
                     type="button"
-                    className={`${styles.revealedTarget} ${styles.targetHintButton}`}
-                    aria-expanded={showHint}
-                    onClick={() => setShowHint((v) => !v)}
+                    className={`${styles.revealedTarget} ${styles.targetHintButton} ${hintAnchor ? styles.targetHintButtonActive : ""}`}
+                    aria-expanded={hintAnchor !== null}
+                    aria-controls={hintAnchor ? "study-word-popover" : undefined}
+                    onClick={(e) => {
+                      const target = e.currentTarget;
+                      setHintAnchor((prev) => (prev ? null : target));
+                    }}
                   >
                     {problem.targetKanjis.map((ch, pos) => {
                       const ok = finalResults?.[pos]?.finalPassed ?? false;
@@ -432,11 +442,16 @@ export function StudyPage({
                 )}
                 <span>{problem.sentenceAfter}</span>
               </div>
-              {showHint && problem.definition && (
-                <div className={styles.hintRow}>
-                  <span className={styles.hintBadge}>意味</span>
-                  <span className={styles.hintText}>{problem.definition}</span>
-                </div>
+              {problem.definition && (
+                <WordPopover
+                  key={`${problem.id}-${results ? "after" : "before"}`}
+                  id="study-word-popover"
+                  anchorEl={hintAnchor}
+                  word={results ? problem.word : undefined}
+                  reading={problem.reading}
+                  definition={problem.definition}
+                  onClose={() => setHintAnchor(null)}
+                />
               )}
             </section>
           </div>
