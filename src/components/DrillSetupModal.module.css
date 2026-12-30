@@ -195,6 +195,22 @@
   flex-shrink: 0;
 }
 
+.summaryCountDanger {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  color: var(--color-danger);
+  flex-shrink: 0;
+}
+
+.summaryCountMuted {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  color: var(--color-muted);
+  flex-shrink: 0;
+}
+
 .countControl {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

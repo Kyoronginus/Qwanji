@@ -5,12 +5,13 @@ import { IconArrowRight, IconClose } from "./Icons";
 import { SegmentedControl } from "./SegmentedControl";
 import styles from "./DrillSetupModal.module.css";
 
-export type DrillSetupMode = "random" | "new";
+export type DrillSetupMode = "weak" | "random" | "new";
 
 interface DrillSetupModalProps {
   mode: DrillSetupMode;
   allGradeProgress: GradeProgress[];
   defaultGrades: number[];
+  weakCount: number;
   onClose: () => void;
   onStart: (grades: number[], count: DrillLoad) => void;
 }
@@ -26,6 +27,9 @@ function resolveInitialGrades(
   allGradeProgress: GradeProgress[],
   defaultGrades: number[]
 ): number[] {
+  if (mode === "weak") {
+    return [];
+  }
   if (mode === "random") {
     const valid = allGradeProgress
       .filter((gp) => defaultGrades.includes(gp.grade) && gp.total > 0)
@@ -46,13 +50,14 @@ export function DrillSetupModal({
   mode,
   allGradeProgress,
   defaultGrades,
+  weakCount,
   onClose,
   onStart,
 }: DrillSetupModalProps) {
   const [selectedGrades, setSelectedGrades] = useState<number[]>(() =>
     resolveInitialGrades(mode, allGradeProgress, defaultGrades)
   );
-  const [count, setCount] = useState<DrillLoad>(mode === "random" ? 10 : 5);
+  const [count, setCount] = useState<DrillLoad>(mode === "new" ? 5 : 10);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -62,6 +67,7 @@ export function DrillSetupModal({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [onClose]);
 
+  const isWeak = mode === "weak";
   const isRandom = mode === "random";
 
   const toggleGrade = (grade: number) => {
@@ -89,9 +95,23 @@ export function DrillSetupModal({
     (sum, gp) => sum + getRemaining(gp),
     0
   );
-  const canStart = isRandom
-    ? selectedGrades.length > 0 && selectedTotal > 0
-    : selectedGrades.length > 0 && selectedRemaining > 0;
+  const canStart = isWeak
+    ? weakCount > 0
+    : isRandom
+      ? selectedGrades.length > 0 && selectedTotal > 0
+      : selectedGrades.length > 0 && selectedRemaining > 0;
+
+  const title = isWeak ? "よく間違える字" : isRandom ? "力だめし" : "新出漢字";
+  const description = isWeak
+    ? "一度学習したあと、復習で間違えた漢字を誤答の多い順に出題します。"
+    : isRandom
+      ? "復習スケジュールには影響せず、統計の「力だめし」に記録されます。"
+      : "まだ学習していない漢字から出題します。範囲を選んで始めてください。";
+  const startLabel = isWeak
+    ? "よく間違える字をはじめる"
+    : isRandom
+      ? "力だめしをはじめる"
+      : "新出漢字をはじめる";
 
   return (
     <div
@@ -109,13 +129,9 @@ export function DrillSetupModal({
         <header className={styles.header}>
           <div className={styles.headingGroup}>
             <h2 id="drill-setup-title" className={styles.title}>
-              {isRandom ? "力だめし" : "新出漢字"}
+              {title}
             </h2>
-            <p className={styles.description}>
-              {isRandom
-                ? "復習スケジュールには影響せず、統計の「力だめし」に記録されます。"
-                : "まだ学習していない漢字から出題します。範囲を選んで始めてください。"}
-            </p>
+            <p className={styles.description}>{description}</p>
           </div>
           <button
             type="button"
@@ -127,70 +143,92 @@ export function DrillSetupModal({
           </button>
         </header>
 
-        <section className={styles.section}>
-          <div className={styles.sectionHeader}>
-            <span className={styles.sectionLabel}>出題する学年・段階</span>
-            <div className={styles.shortcutRow}>
-              <button
-                type="button"
-                className={styles.shortcutLink}
-                onClick={handleSelectDefault}
-              >
-                設定範囲
-              </button>
-              <button
-                type="button"
-                className={styles.shortcutLink}
-                onClick={handleSelectAll}
-              >
-                すべて選択
-              </button>
+        {isWeak ? (
+          <section className={styles.section}>
+            <div className={styles.sectionHeader}>
+              <span className={styles.sectionLabel}>出題対象</span>
             </div>
-          </div>
-
-          <div className={styles.gradeGrid}>
-            {allGradeProgress.map((gp) => {
-              const remaining = getRemaining(gp);
-              const disabled = isRandom ? gp.total === 0 : remaining === 0;
-              const selected = selectedGrades.includes(gp.grade) && !disabled;
-
-              return (
+            <div className={styles.summaryStrip}>
+              <span>
+                {weakCount > 0
+                  ? "復習で間違えた漢字（誤答の多い順）"
+                  : "対象の漢字はまだありません。復習中に間違えた字が自動で追加されます。"}
+              </span>
+              <span
+                className={
+                  weakCount > 0 ? styles.summaryCountDanger : styles.summaryCountMuted
+                }
+              >
+                {weakCount > 0 ? `対象 ${weakCount}字` : "0字"}
+              </span>
+            </div>
+          </section>
+        ) : (
+          <section className={styles.section}>
+            <div className={styles.sectionHeader}>
+              <span className={styles.sectionLabel}>出題する学年・段階</span>
+              <div className={styles.shortcutRow}>
                 <button
-                  key={gp.grade}
                   type="button"
-                  disabled={disabled}
-                  aria-pressed={selected}
-                  className={`${styles.gradeCard} ${
-                    selected ? styles.gradeCardSelected : ""
-                  }`}
-                  onClick={() => toggleGrade(gp.grade)}
+                  className={styles.shortcutLink}
+                  onClick={handleSelectDefault}
                 >
-                  <span className={styles.gradeName}>
-                    {formatLevelLabel(gp.grade)}
-                  </span>
-                  <span className={styles.gradeMeta}>
-                    {isRandom
-                      ? `${gp.total}字`
-                      : remaining > 0
-                        ? `残り ${remaining}字`
-                        : "学習済み"}
-                  </span>
+                  設定範囲
                 </button>
-              );
-            })}
-          </div>
+                <button
+                  type="button"
+                  className={styles.shortcutLink}
+                  onClick={handleSelectAll}
+                >
+                  すべて選択
+                </button>
+              </div>
+            </div>
 
-          <div className={styles.summaryStrip}>
-            <span>
-              出題範囲：<strong>{formatLevelsSummary(selectedGrades)}</strong>
-            </span>
-            <span className={styles.summaryCount}>
-              {isRandom
-                ? `対象 ${selectedTotal}字`
-                : `未学習 残り ${selectedRemaining}字`}
-            </span>
-          </div>
-        </section>
+            <div className={styles.gradeGrid}>
+              {allGradeProgress.map((gp) => {
+                const remaining = getRemaining(gp);
+                const disabled = isRandom ? gp.total === 0 : remaining === 0;
+                const selected = selectedGrades.includes(gp.grade) && !disabled;
+
+                return (
+                  <button
+                    key={gp.grade}
+                    type="button"
+                    disabled={disabled}
+                    aria-pressed={selected}
+                    className={`${styles.gradeCard} ${
+                      selected ? styles.gradeCardSelected : ""
+                    }`}
+                    onClick={() => toggleGrade(gp.grade)}
+                  >
+                    <span className={styles.gradeName}>
+                      {formatLevelLabel(gp.grade)}
+                    </span>
+                    <span className={styles.gradeMeta}>
+                      {isRandom
+                        ? `${gp.total}字`
+                        : remaining > 0
+                          ? `残り ${remaining}字`
+                          : "学習済み"}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className={styles.summaryStrip}>
+              <span>
+                出題範囲：<strong>{formatLevelsSummary(selectedGrades)}</strong>
+              </span>
+              <span className={styles.summaryCount}>
+                {isRandom
+                  ? `対象 ${selectedTotal}字`
+                  : `未学習 残り ${selectedRemaining}字`}
+              </span>
+            </div>
+          </section>
+        )}
 
         <section className={styles.section}>
           <div className={styles.sectionHeader}>
@@ -222,7 +260,7 @@ export function DrillSetupModal({
             disabled={!canStart}
             onClick={() => onStart(selectedGrades, count)}
           >
-            <span>{isRandom ? "力だめしをはじめる" : "新出漢字をはじめる"}</span>
+            <span>{startLabel}</span>
             <IconArrowRight size={16} />
           </button>
         </footer>

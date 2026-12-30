@@ -6,9 +6,7 @@
   visibility: hidden;
   width: min(352px, calc(100vw - 24px));
   border-radius: var(--radius-md);
-  background: rgba(255, 255, 255, 0.90);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  background-color: var(--color-surface);
   border: 1px solid rgba(24, 60, 40, 0.14);
   box-shadow:
     0 12px 30px rgba(24, 60, 40, 0.14),

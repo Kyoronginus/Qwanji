@@ -243,7 +243,7 @@ export default function App() {
       );
       modeLabel = "復習ドリル";
     } else if (kind === "weak") {
-      requestedCount = 10;
+      requestedCount = options?.count ?? 10;
       problems = selectDistinctKanjiProblems(
         core.repo.findWeakProblems(requestedCount * 4),
         requestedCount
@@ -509,7 +509,7 @@ export default function App() {
         onChangeLoad={setDrillLoad}
         onSelectTab={handleSelectTab}
         onStartDailyDrill={() => launchSession("daily")}
-        onStartWeakDrill={() => launchSession("weak")}
+        onStartWeakDrill={(count) => launchSession("weak", { count })}
         onStartNewDrill={(grades, count) => launchSession("new", { grades, count })}
         onStartRandomDrill={(grades, count) =>
           launchSession("random", { grades, count })

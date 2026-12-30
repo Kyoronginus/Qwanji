@@ -528,7 +528,7 @@ export function SettingsPage({
               className={styles.footerLink}
               onClick={() => setLicensesOpen(true)}
             >
-              サードパーティライセンス
+              Open Source Licenses
             </button>
           </footer>
         </div>

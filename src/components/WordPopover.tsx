@@ -131,7 +131,7 @@ function WordPopoverPortal({
         viewBox="0 0 18 10"
         aria-hidden="true"
       >
-        <path d="M1 0 L9 8.5 L17 0 Z" fill="rgba(255, 255, 255, 0.93)" />
+        <path d="M1 0 L9 8.5 L17 0 Z" fill="var(--color-surface)" />
         <path
           d="M1 0.5 L9 8.5 L17 0.5"
           fill="none"

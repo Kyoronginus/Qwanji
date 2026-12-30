@@ -36,7 +36,7 @@ interface HomePageProps {
   onChangeLoad: (load: DrillLoad) => void;
   onSelectTab: (tab: NavTab) => void;
   onStartDailyDrill: () => void;
-  onStartWeakDrill: () => void;
+  onStartWeakDrill: (count: DrillLoad) => void;
   onStartNewDrill: (grades: number[], count: DrillLoad) => void;
   onStartRandomDrill: (grades: number[], count: DrillLoad) => void;
   onOpenFilterSettings: () => void;
@@ -171,6 +171,16 @@ export function HomePage({
           <div className={styles.heroCover}>
             <div className={styles.coverTop}>
               <h1 className={styles.heroTitle}>{heroTitle}</h1>
+              <button
+                type="button"
+                className={styles.scopeChip}
+                onClick={onOpenFilterSettings}
+                aria-label={`出題範囲を変更（現在：${targetGradesLabel}）`}
+              >
+                <IconSliders size={13} />
+                <span>{targetGradesLabel}</span>
+                <IconChevron size={13} className={styles.scopeChipChevron} />
+              </button>
             </div>
 
             <div className={styles.coverBottom}>
@@ -260,13 +270,12 @@ export function HomePage({
           </div>
         </section>
 
-        {/* 3. 下段4カード：目的別の練習メニュー（ネタバレなし・統一ラインアイコン） */}
+        {/* 3. 下段3カード：目的別の練習メニュー（ネタバレなし・統一ラインアイコン） */}
         <section className={styles.menuGrid} aria-label="その他のメニュー">
           <button
             type="button"
             className={styles.menuCard}
-            disabled={weakCount === 0}
-            onClick={onStartWeakDrill}
+            onClick={() => setSetupModalMode("weak")}
           >
             <div className={styles.menuCardTop}>
               <span
@@ -276,12 +285,19 @@ export function HomePage({
               </span>
               <IconChevron size={16} className={styles.menuChevron} />
             </div>
-            <div className={styles.menuCardBottom}>
-              <span className={styles.menuTitle}>よく間違える字</span>
-              <span
-                className={`${styles.menuMeta} ${weakCount > 0 ? styles.menuMetaDanger : ""}`}
-              >
-                {weakCount}字
+            <div className={styles.menuCardText}>
+              <div className={styles.menuCardBottom}>
+                <span className={styles.menuTitle}>よく間違える字</span>
+                <span
+                  className={`${styles.menuMeta} ${weakCount > 0 ? styles.menuMetaDanger : ""}`}
+                >
+                  {weakCount}字
+                </span>
+              </div>
+              <span className={styles.menuSub}>
+                {weakCount > 0
+                  ? "復習で忘れた字を誤答の多い順に再演習"
+                  : "復習で間違えた字がここにたまります"}
               </span>
             </div>
           </button>
@@ -297,12 +313,17 @@ export function HomePage({
               </span>
               <IconChevron size={16} className={styles.menuChevron} />
             </div>
-            <div className={styles.menuCardBottom}>
-              <span className={styles.menuTitle}>新出漢字</span>
-              <span className={styles.menuMeta}>
-                {targetTotalCount > 0
-                  ? `${targetLearnedCount}/${targetTotalCount}`
-                  : "5問"}
+            <div className={styles.menuCardText}>
+              <div className={styles.menuCardBottom}>
+                <span className={styles.menuTitle}>新出漢字</span>
+                <span className={styles.menuMeta}>
+                  {targetTotalCount > 0
+                    ? `${targetLearnedCount}/${targetTotalCount}`
+                    : "5問"}
+                </span>
+              </div>
+              <span className={styles.menuSub}>
+                まだ学習していない字から範囲を選んで出題
               </span>
             </div>
             <div className={styles.cardProgressTrack}>
@@ -324,26 +345,14 @@ export function HomePage({
               </span>
               <IconChevron size={16} className={styles.menuChevron} />
             </div>
-            <div className={styles.menuCardBottom}>
-              <span className={styles.menuTitle}>力だめし</span>
-              <span className={styles.menuMeta}>範囲選択</span>
-            </div>
-          </button>
-
-          <button
-            type="button"
-            className={styles.menuCard}
-            onClick={onOpenFilterSettings}
-          >
-            <div className={styles.menuCardTop}>
-              <span className={styles.menuIconBox}>
-                <IconSliders size={20} />
+            <div className={styles.menuCardText}>
+              <div className={styles.menuCardBottom}>
+                <span className={styles.menuTitle}>力だめし</span>
+                <span className={styles.menuMeta}>範囲選択</span>
+              </div>
+              <span className={styles.menuSub}>
+                復習スケジュールに影響しない実力テスト
               </span>
-              <IconChevron size={16} className={styles.menuChevron} />
-            </div>
-            <div className={styles.menuCardBottom}>
-              <span className={styles.menuTitle}>出題範囲</span>
-              <span className={styles.menuMeta}>{targetGradesLabel}</span>
             </div>
           </button>
         </section>
@@ -362,11 +371,14 @@ export function HomePage({
           mode={setupModalMode}
           allGradeProgress={allGradeProgress}
           defaultGrades={targetGrades}
+          weakCount={weakCount}
           onClose={() => setSetupModalMode(null)}
           onStart={(grades, count) => {
             const mode = setupModalMode;
             setSetupModalMode(null);
-            if (mode === "new") {
+            if (mode === "weak") {
+              onStartWeakDrill(count);
+            } else if (mode === "new") {
               onStartNewDrill(grades, count);
             } else {
               onStartRandomDrill(grades, count);

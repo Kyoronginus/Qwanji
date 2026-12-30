@@ -79,7 +79,7 @@ export function LicensesModal({ onClose }: LicensesModalProps) {
             <IconClose size={16} />
           </button>
           <h2 id="licenses-modal-title" className={styles.title}>
-            サードパーティライセンス
+            Open Source Licenses
           </h2>
           <span aria-hidden="true" />
         </header>

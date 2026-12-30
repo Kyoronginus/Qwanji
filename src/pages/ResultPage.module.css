@@ -219,6 +219,7 @@
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
   gap: 10px;
+  padding: 2px;
   overflow-y: auto;
   min-height: 0;
 }
@@ -246,14 +247,6 @@
   border-color: rgba(24, 60, 40, 0.24);
 }
 
-.wordCardActivePass {
-  box-shadow: 0 0 0 2px rgba(24, 152, 72, 0.42);
-}
-
-.wordCardActiveFail {
-  box-shadow: 0 0 0 2px rgba(220, 76, 52, 0.42);
-}
-
 .wordCardPass {
   border-color: rgba(24, 152, 72, 0.25);
   background-color: rgba(234, 245, 223, 0.34);
@@ -262,6 +255,16 @@
 .wordCardFail {
   border-color: rgba(220, 76, 52, 0.32);
   background-color: rgba(253, 228, 223, 0.28);
+}
+
+.wordCardActivePass {
+  border-color: rgba(24, 152, 72, 0.65);
+  box-shadow: inset 0 0 0 1px rgba(24, 152, 72, 0.55);
+}
+
+.wordCardActiveFail {
+  border-color: rgba(220, 76, 52, 0.65);
+  box-shadow: inset 0 0 0 1px rgba(220, 76, 52, 0.55);
 }
 
 .wordTopRow {
