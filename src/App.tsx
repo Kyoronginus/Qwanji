@@ -50,7 +50,7 @@ interface ActiveSession {
   selectedGrades?: number[];
 }
 
-const MASTER_VERSION = "joyo-v2";
+const MASTER_VERSION = "joyo-v3";
 const ALL_GRADES = [1, 2, 3, 4, 5, 6, 8];
 const STAMP_LOOKBACK_DAYS = 90;
 const LAST_FLY_DATE_KEY = "qwanji_last_fly_date";
