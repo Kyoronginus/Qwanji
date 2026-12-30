@@ -1,14 +1,19 @@
 import { useState } from "react";
 import { IconChevron } from "../components/Icons";
+import { SegmentedControl } from "../components/SegmentedControl";
 import { Sidebar } from "../components/Sidebar";
 import type { NavTab } from "../components/Sidebar";
-import { formatGradeLabel, formatTargetGradesSummary } from "../core/format";
+import {
+  formatScopeLevelLabel,
+  formatScopeSummary,
+} from "../core/scope";
 import { formatAccuracy } from "../core/retention";
-import type { GradeStudyStats, TestSessionRecord } from "../core/types";
+import type { GradeStudyStats, ScopeMode, TestSessionRecord } from "../core/types";
 import styles from "./StatsPage.module.css";
 
 interface StatsPageProps {
   now: number;
+  scopeMode: ScopeMode;
   dueCount: number;
   learnedCount: number;
   gradeStats: GradeStudyStats[];
@@ -28,6 +33,7 @@ function formatShortDate(ms: number): string {
 
 export function StatsPage({
   now,
+  scopeMode,
   dueCount,
   learnedCount,
   gradeStats,
@@ -36,6 +42,7 @@ export function StatsPage({
   onOpenGrade,
 }: StatsPageProps) {
   const [mode, setMode] = useState<StatsMode>("study");
+  const unitLabel = scopeMode === "kanken" ? "級" : "学年";
 
   const totals = gradeStats.reduce(
     (acc, row) => ({
@@ -86,26 +93,16 @@ export function StatsPage({
         <header className={styles.header}>
           <h1 className={styles.title}>統計</h1>
 
-          <div className={styles.modeSwitch} role="tablist" aria-label="統計の切替">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={mode === "study"}
-              className={`${styles.modeTab} ${mode === "study" ? styles.modeTabActive : ""}`}
-              onClick={() => setMode("study")}
-            >
-              通常学習
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={mode === "test"}
-              className={`${styles.modeTab} ${mode === "test" ? styles.modeTabActive : ""}`}
-              onClick={() => setMode("test")}
-            >
-              力だめし
-            </button>
-          </div>
+          <SegmentedControl
+            role="tablist"
+            ariaLabel="統計の切替"
+            value={mode}
+            onChange={setMode}
+            options={[
+              { value: "study", label: "通常学習" },
+              { value: "test", label: "力だめし" },
+            ]}
+          />
         </header>
 
         {mode === "study" ? (
@@ -140,9 +137,14 @@ export function StatsPage({
               </div>
             </section>
 
-            <section className={styles.tableCard} aria-label="学年別の習得と正答率">
+            <section
+              className={styles.tableCard}
+              aria-label={`${unitLabel}別の習得と正答率`}
+            >
               <div className={styles.cardHeader}>
-                <h2 className={styles.cardTitle}>学年別の習得・正答率</h2>
+                <h2 className={styles.cardTitle}>
+                  {unitLabel}別の習得・正答率
+                </h2>
                 <div className={styles.legend}>
                   <span className={styles.legendItem}>
                     <i className={`${styles.legendDot} ${styles.dotMastered}`} />
@@ -160,7 +162,7 @@ export function StatsPage({
               </div>
 
               <div className={styles.studyHead}>
-                <span>学年</span>
+                <span>{unitLabel}</span>
                 <span>到達状況</span>
                 <span className={styles.alignRight}>定着</span>
                 <span className={styles.alignRight}>概算正答率</span>
@@ -185,7 +187,7 @@ export function StatsPage({
                       onClick={() => onOpenGrade(row.grade)}
                     >
                       <span className={styles.gradeLabel}>
-                        {formatGradeLabel(row.grade)}
+                        {formatScopeLevelLabel(row.grade, scopeMode)}
                       </span>
 
                       <div className={styles.progressCell}>
@@ -249,19 +251,28 @@ export function StatsPage({
               </div>
 
               <div className={styles.kpiCard}>
-                <span className={styles.kpiLabel}>受験済み学年</span>
+                <span className={styles.kpiLabel}>受験済み{unitLabel}</span>
                 <div className={`${styles.kpiValue} ${styles.kpiAccent}`}>
                   {totals.testedGrades}
-                  <span className={styles.kpiUnit}> / {gradeStats.length}学年</span>
+                  <span className={styles.kpiUnit}>
+                    {" "}
+                    / {gradeStats.length}
+                    {unitLabel}
+                  </span>
                 </div>
                 <span className={styles.kpiSub}>1字以上解答</span>
               </div>
             </section>
 
             <div className={styles.testSplit}>
-              <section className={styles.tableCard} aria-label="学年別の力だめし正答率">
+              <section
+                className={styles.tableCard}
+                aria-label={`${unitLabel}別の力だめし正答率`}
+              >
                 <div className={styles.cardHeader}>
-                  <h2 className={styles.cardTitle}>学年別の力だめし正答率</h2>
+                  <h2 className={styles.cardTitle}>
+                    {unitLabel}別の力だめし正答率
+                  </h2>
                 </div>
 
                 <div className={styles.tableBody}>
@@ -273,7 +284,7 @@ export function StatsPage({
                     return (
                       <div key={row.grade} className={styles.testGradeRow}>
                         <span className={styles.gradeLabel}>
-                          {formatGradeLabel(row.grade)}
+                          {formatScopeLevelLabel(row.grade, scopeMode)}
                         </span>
                         <div className={styles.progressTrack} aria-hidden="true">
                           <div
@@ -321,7 +332,7 @@ export function StatsPage({
                             {formatShortDate(session.testedAt)}
                           </span>
                           <span className={styles.historyScope}>
-                            {formatTargetGradesSummary(session.grades)}
+                            {formatScopeSummary(session.grades, scopeMode)}
                           </span>
                           <span className={`${styles.monoMuted} ${styles.alignRight}`}>
                             {session.passedChars}/{session.totalChars}字

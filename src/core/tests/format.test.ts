@@ -5,6 +5,12 @@ import {
   formatRelativeDue,
   formatTargetGradesSummary,
 } from "../format";
+import {
+  formatScopeLevelFullLabel,
+  formatScopeLevelLabel,
+  formatScopeSummary,
+  sortScopeLevels,
+} from "../scope";
 
 describe("format helpers", () => {
   it("formatRelativeDue が残り時間を自然な日本語に変換する", () => {
@@ -29,5 +35,24 @@ describe("format helpers", () => {
     expect(formatTargetGradesSummary([1, 2, 3, 4, 5, 6, 8])).toBe("全常用漢字");
     expect(formatTargetGradesSummary([1, 3, 8])).toBe("小1・小3・中学常用");
     expect(formatTargetGradesSummary([5])).toBe("小5");
+  });
+
+  it("漢検モードのラベル・並び順・範囲表記を正しく扱う", () => {
+    expect(formatScopeLevelLabel(100, "kanken")).toBe("10級");
+    expect(formatScopeLevelLabel(25, "kanken")).toBe("準2級");
+    expect(formatScopeLevelLabel(20, "kanken")).toBe("2級");
+    expect(formatScopeLevelFullLabel(40, "kanken")).toBe("漢検 4級");
+    expect(formatScopeLevelFullLabel(4, "grade")).toBe("小4");
+    expect(sortScopeLevels([20, 40, 25, 30, 100], "kanken")).toEqual([
+      100, 40, 30, 25, 20,
+    ]);
+    expect(formatScopeSummary([70, 60, 50, 40, 30, 25, 20], "kanken")).toBe(
+      "7級〜2級"
+    );
+    expect(formatScopeSummary([40, 30, 20], "kanken")).toBe("4級〜3級・2級");
+    expect(
+      formatScopeSummary([100, 90, 80, 70, 60, 50, 40, 30, 25, 20], "kanken")
+    ).toBe("全常用漢字");
+    expect(formatScopeSummary([], "kanken")).toBe("未選択");
   });
 });

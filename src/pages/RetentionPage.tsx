@@ -20,7 +20,7 @@ interface RetentionPageProps {
   learnedCount: number;
   onSelectTab: (tab: NavTab) => void;
   onStartDueReview: () => void;
-  onInspectKanji: (char: string, grade: number) => void;
+  onInspectKanji: (char: string, grade: number, kankenLevel: number) => void;
 }
 
 const STAGE_META: Array<{ key: RetentionStage; label: string }> = [
@@ -143,7 +143,9 @@ export function RetentionPage({
                     key={row.card.char}
                     type="button"
                     className={styles.tableRow}
-                    onClick={() => onInspectKanji(row.card.char, row.grade)}
+                    onClick={() =>
+                      onInspectKanji(row.card.char, row.grade, row.kankenLevel)
+                    }
                   >
                     <div className={styles.kanjiTile}>
                       <span>{row.card.char}</span>

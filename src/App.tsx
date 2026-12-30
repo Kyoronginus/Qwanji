@@ -4,6 +4,10 @@ import type { Database } from "sql.js";
 import type { NavTab } from "./components/Sidebar";
 import { StudyTransitionOverlay } from "./components/StudyTransitionOverlay";
 import type { StudyTransitionVariant } from "./components/StudyTransitionOverlay";
+import {
+  getActiveTargetLevels,
+  getAllScopeLevels,
+} from "./core/scope";
 import { planDailyDrill, selectDistinctKanjiProblems } from "./core/session";
 import { buildContinuitySummary } from "./core/stamps";
 import type {
@@ -12,11 +16,12 @@ import type {
   KanjiMeta,
   KanjiStrokes,
   Problem,
+  ScopeMode,
   SessionSummary,
 } from "./core/types";
 import { HomePage } from "./pages/HomePage";
 import { KanjiIndexPage } from "./pages/KanjiIndexPage";
-import type { GradeGroupKey } from "./pages/KanjiIndexPage";
+import type { SelectedLevel } from "./pages/KanjiIndexPage";
 import { ResultPage } from "./pages/ResultPage";
 import { RetentionPage } from "./pages/RetentionPage";
 import { SettingsPage } from "./pages/SettingsPage";
@@ -50,8 +55,7 @@ interface ActiveSession {
   selectedGrades?: number[];
 }
 
-const MASTER_VERSION = "joyo-v3";
-const ALL_GRADES = [1, 2, 3, 4, 5, 6, 8];
+const MASTER_VERSION = "joyo-v4";
 const STAMP_LOOKBACK_DAYS = 90;
 const LAST_FLY_DATE_KEY = "qwanji_last_fly_date";
 
@@ -76,19 +80,13 @@ function pickTransitionVariant(nowMs: number): StudyTransitionVariant {
   return "fast";
 }
 
+function getNowMs(): number {
+  return Date.now();
+}
+
 function prefersReducedMotion(): boolean {
   if (typeof window === "undefined" || !window.matchMedia) return false;
   return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-}
-
-function gradeToGroupKey(grade: number): GradeGroupKey {
-  if (grade === 1) return "g1";
-  if (grade === 2) return "g2";
-  if (grade === 3) return "g3";
-  if (grade === 4) return "g4";
-  if (grade === 5) return "g5";
-  if (grade === 6) return "g6";
-  return "jh";
 }
 
 export default function App() {
@@ -100,8 +98,11 @@ export default function App() {
   const [lastSummary, setLastSummary] = useState<SessionSummary | null>(null);
   const [inspectedKanji, setInspectedKanji] = useState<{
     char: string | null;
-    gradeGroup: GradeGroupKey;
+    level: number | "all";
   } | null>(null);
+  const [rememberedKanjiLevels, setRememberedKanjiLevels] = useState<
+    Partial<Record<ScopeMode, SelectedLevel>>
+  >({});
   const [snapshotAt, setSnapshotAt] = useState(() => Date.now());
   const [mlKitReady, setMlKitReady] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -190,7 +191,8 @@ export default function App() {
   }, []);
 
   const loadCatalog = useCallback(
-    (grades: number[]) => (core ? core.repo.listKanjiCatalog(grades) : []),
+    (levels: number[], mode: ScopeMode) =>
+      core ? core.repo.listKanjiCatalog(levels, mode) : [],
     [core]
   );
 
@@ -205,6 +207,10 @@ export default function App() {
     return <main style={{ padding: "24px" }}>DB・問題データを読み込み中...</main>;
   }
 
+  const scopeMode: ScopeMode = settings.scopeMode;
+  const allScopeLevels = getAllScopeLevels(scopeMode);
+  const activeTargetLevels = getActiveTargetLevels(settings);
+
   const getDailyPlan = (targetCount: number, now: number) => {
     const poolSize = Math.max(targetCount * 4, 40);
     return planDailyDrill({
@@ -213,7 +219,11 @@ export default function App() {
         poolSize,
         settings.backlogOrder
       ),
-      newProblems: core.repo.findNewProblems(settings.targetGrades, poolSize),
+      newProblems: core.repo.findNewProblems(
+        activeTargetLevels,
+        poolSize,
+        scopeMode
+      ),
       targetCount,
     });
   };
@@ -223,7 +233,7 @@ export default function App() {
     options?: { count?: number; char?: string; grades?: number[] }
   ) => {
     if (transition) return false;
-    const now = Date.now();
+    const now = getNowMs();
     let problems: Problem[] = [];
     let modeLabel = "今日のドリル";
     let requestedCount = options?.count ?? drillLoad;
@@ -252,10 +262,14 @@ export default function App() {
       );
       modeLabel = "よく間違える字";
     } else if (kind === "new") {
-      selectedGrades = options?.grades ?? settings.targetGrades;
+      selectedGrades = options?.grades ?? activeTargetLevels;
       requestedCount = options?.count ?? 5;
       problems = selectDistinctKanjiProblems(
-        core.repo.findNewProblems(selectedGrades, Math.max(requestedCount * 4, 20)),
+        core.repo.findNewProblems(
+          selectedGrades,
+          Math.max(requestedCount * 4, 20),
+          scopeMode
+        ),
         requestedCount
       );
       modeLabel = "新出漢字";
@@ -265,10 +279,14 @@ export default function App() {
       problems = core.repo.findProblemsByChar(options.char, requestedCount);
       modeLabel = `「${options.char}」の練習`;
     } else {
-      selectedGrades = options?.grades ?? settings.targetGrades;
+      selectedGrades = options?.grades ?? activeTargetLevels;
       requestedCount = options?.count ?? 10;
       problems = selectDistinctKanjiProblems(
-        core.repo.getRandomProblems(selectedGrades, Math.max(requestedCount * 4, 40)),
+        core.repo.getRandomProblems(
+          selectedGrades,
+          Math.max(requestedCount * 4, 40),
+          scopeMode
+        ),
         requestedCount
       );
       modeLabel = "力だめし";
@@ -308,7 +326,7 @@ export default function App() {
   };
 
   const handleReturnHome = () => {
-    setSnapshotAt(Date.now());
+    setSnapshotAt(getNowMs());
     setView("home");
   };
 
@@ -324,14 +342,24 @@ export default function App() {
     setView(tab);
   };
 
-  const handleInspectKanji = (char: string, grade: number) => {
-    setInspectedKanji({ char, gradeGroup: gradeToGroupKey(grade) });
+  const handleInspectKanji = (
+    char: string,
+    grade: number,
+    kankenLevel: number
+  ) => {
+    const targetLevel = scopeMode === "kanken" ? kankenLevel : grade;
+    setRememberedKanjiLevels((prev) => ({ ...prev, [scopeMode]: targetLevel }));
+    setInspectedKanji({
+      char,
+      level: targetLevel,
+    });
     setSnapshotAt(Date.now());
     setView("kanji");
   };
 
-  const handleOpenGrade = (grade: number) => {
-    setInspectedKanji({ char: null, gradeGroup: gradeToGroupKey(grade) });
+  const handleOpenGrade = (level: number) => {
+    setRememberedKanjiLevels((prev) => ({ ...prev, [scopeMode]: level }));
+    setInspectedKanji({ char: null, level });
     setSnapshotAt(Date.now());
     setView("kanji");
   };
@@ -357,7 +385,11 @@ export default function App() {
     setSnapshotAt(Date.now());
   };
 
-  const summary = core.repo.getDashboardSummary(snapshotAt, settings.targetGrades);
+  const summary = core.repo.getDashboardSummary(
+    snapshotAt,
+    activeTargetLevels,
+    scopeMode
+  );
   const stampLogs = core.repo.listStampLogs(
     snapshotAt - STAMP_LOOKBACK_DAYS * 86_400_000
   );
@@ -366,7 +398,7 @@ export default function App() {
     snapshotAt,
     settings.dailyGoal
   );
-  const allGradeProgress = core.repo.getGradeProgress(ALL_GRADES);
+  const allGradeProgress = core.repo.getGradeProgress(allScopeLevels, scopeMode);
 
   let content: ReactNode;
 
@@ -421,31 +453,41 @@ export default function App() {
       />
     );
   } else if (view === "kanji") {
-    const defaultGradeGroup = gradeToGroupKey(settings.targetGrades[0] ?? 4);
+    const fallbackLevel: SelectedLevel =
+      activeTargetLevels[0] ?? (scopeMode === "kanken" ? 40 : 4);
+    const initialLevel: SelectedLevel =
+      inspectedKanji?.level ?? rememberedKanjiLevels[scopeMode] ?? fallbackLevel;
     const kanjiKey = inspectedKanji
-      ? `${inspectedKanji.gradeGroup}-${inspectedKanji.char ?? "all"}`
-      : `default-${defaultGradeGroup}`;
+      ? `${scopeMode}-inspect-${inspectedKanji.level}-${inspectedKanji.char ?? "all"}`
+      : `${scopeMode}-browse`;
     content = (
       <KanjiIndexPage
         key={kanjiKey}
         now={snapshotAt}
+        scopeMode={scopeMode}
         dueCount={summary.dueCardsCount}
         learnedCount={summary.learnedCardsCount}
-        initialGradeGroup={inspectedKanji?.gradeGroup ?? defaultGradeGroup}
+        allGradeProgress={allGradeProgress}
+        initialLevel={initialLevel}
         initialChar={inspectedKanji?.char ?? null}
         loadCatalog={loadCatalog}
         onSelectTab={handleSelectTab}
         onPracticeChar={(char) => {
           launchSession("char", { char, count: 5 });
         }}
+        onChangeLevel={(level) => {
+          setInspectedKanji(null);
+          setRememberedKanjiLevels((prev) => ({ ...prev, [scopeMode]: level }));
+        }}
       />
     );
   } else if (view === "stats") {
-    const gradeStats = core.repo.getGradeStudyStats(ALL_GRADES);
-    const recentTestSessions = core.repo.listRecentTestSessions(10);
+    const gradeStats = core.repo.getGradeStudyStats(allScopeLevels, scopeMode);
+    const recentTestSessions = core.repo.listRecentTestSessions(10, scopeMode);
     content = (
       <StatsPage
         now={snapshotAt}
+        scopeMode={scopeMode}
         dueCount={summary.dueCardsCount}
         learnedCount={summary.learnedCardsCount}
         gradeStats={gradeStats}
@@ -473,7 +515,7 @@ export default function App() {
     const drillPlan = getDailyPlan(drillLoad, snapshotAt);
     const weakCount = core.repo.countWeakKanji();
     const targetGradeRows = allGradeProgress.filter((gp) =>
-      settings.targetGrades.includes(gp.grade)
+      activeTargetLevels.includes(gp.grade)
     );
     const targetLearnedCount = targetGradeRows.reduce(
       (sum, gp) => sum + gp.learned,
@@ -484,10 +526,11 @@ export default function App() {
     content = (
       <HomePage
         now={snapshotAt}
+        scopeMode={scopeMode}
         summary={summary}
         continuity={continuity}
         allGradeProgress={allGradeProgress}
-        targetGrades={settings.targetGrades}
+        targetGrades={activeTargetLevels}
         targetLearnedCount={targetLearnedCount}
         targetTotalCount={targetTotalCount}
         weakCount={weakCount}

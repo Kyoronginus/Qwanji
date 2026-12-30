@@ -1,6 +1,7 @@
 
+import initSqlJs from "sql.js";
 import { describe, expect, it } from "vitest";
-import { openMemoryDatabase } from "./sqlite";
+import { applySchemaAndMigrations, openMemoryDatabase } from "./sqlite";
 import { SqliteStudyRepository } from "./repository";
 
 describe("SqliteStudyRepository", () => {
@@ -182,7 +183,9 @@ describe("SqliteStudyRepository", () => {
     );
 
     repo.saveSettings({
+      scopeMode: "grade",
       targetGrades: [4, 5],
+      targetKankenLevels: [70, 60, 50, 40, 30, 25, 20],
       dailyNewLimit: 10,
       dailyGoal: 20,
       penOnlyMode: true,
@@ -194,7 +197,9 @@ describe("SqliteStudyRepository", () => {
       maxReviewIntervalDays: 365,
     });
     expect(repo.loadSettings()).toEqual({
+      scopeMode: "grade",
       targetGrades: [4, 5],
+      targetKankenLevels: [70, 60, 50, 40, 30, 25, 20],
       dailyNewLimit: 10,
       dailyGoal: 20,
       penOnlyMode: true,
@@ -574,5 +579,319 @@ describe("SqliteStudyRepository", () => {
     // 新形式バックアップで復元される
     repo.importBackup(backup);
     expect(repo.listRecentTestSessions(5)).toHaveLength(2);
+  });
+
+  it("listKanjiCatalog が対象学年に絞って熟語・問題数・正答集計を返し、listRetentionRows もチャンク取得できる", async () => {
+    const db = await openMemoryDatabase();
+    const repo = new SqliteStudyRepository(db);
+
+    repo.upsertKanji({
+      char: "日",
+      grade: 1,
+      strokeCount: 4,
+      onYomi: ["ニチ"],
+      kunYomi: ["ひ"],
+    });
+    repo.upsertKanji({
+      char: "本",
+      grade: 1,
+      strokeCount: 5,
+      onYomi: ["ホン"],
+      kunYomi: ["もと"],
+    });
+    repo.upsertKanji({
+      char: "修",
+      grade: 5,
+      strokeCount: 10,
+      onYomi: ["シュウ"],
+      kunYomi: ["おさ.める"],
+    });
+    repo.upsertProblem({
+      id: "p_g1_1",
+      word: "日本",
+      reading: "にほん",
+      targetKanjis: ["日", "本"],
+      sentenceBefore: "",
+      sentenceTarget: "日本",
+      sentenceAfter: "の冬。",
+      grade: 1,
+      source: "custom",
+    });
+    repo.upsertProblem({
+      id: "p_g5_1",
+      word: "修理",
+      reading: "しゅうり",
+      targetKanjis: ["修"],
+      sentenceBefore: "",
+      sentenceTarget: "修理",
+      sentenceAfter: "する。",
+      grade: 5,
+      source: "custom",
+    });
+
+    const now = 1_700_000_000_000;
+    repo.saveReview(
+      {
+        char: "日",
+        due: now + 86_400_000,
+        stability: 1,
+        difficulty: 5,
+        elapsedDays: 0,
+        scheduledDays: 1,
+        learningStep: 1,
+        reps: 1,
+        lapses: 0,
+        state: 2,
+        lastReview: now,
+        updatedAt: now,
+      },
+      {
+        id: "r1",
+        char: "日",
+        problemId: "p_g1_1",
+        reviewedAt: now,
+        score: 95,
+        passed: true,
+        overridden: false,
+        rating: 3,
+      }
+    );
+    repo.saveReview(
+      {
+        char: "修",
+        due: now + 86_400_000,
+        stability: 1,
+        difficulty: 5,
+        elapsedDays: 0,
+        scheduledDays: 1,
+        learningStep: 1,
+        reps: 1,
+        lapses: 1,
+        state: 1,
+        lastReview: now,
+        updatedAt: now,
+      },
+      {
+        id: "r2",
+        char: "修",
+        problemId: "p_g5_1",
+        reviewedAt: now,
+        score: 30,
+        passed: false,
+        overridden: false,
+        rating: 1,
+      }
+    );
+
+    const g1Catalog = repo.listKanjiCatalog([1]);
+    expect(g1Catalog.map((k) => k.char)).toEqual(["日", "本"]);
+    expect(g1Catalog[0].sampleWords).toEqual(["日本"]);
+    expect(g1Catalog[0].problemCount).toBe(1);
+    expect(g1Catalog[0].totalReviews).toBe(1);
+    expect(g1Catalog[0].passedCount).toBe(1);
+    expect(g1Catalog[1].sampleWords).toEqual(["日本"]);
+    expect(g1Catalog[1].problemCount).toBe(1);
+    expect(g1Catalog[1].totalReviews).toBe(0);
+
+    const retention = repo.listRetentionRows();
+    const byChar = new Map(retention.map((r) => [r.card.char, r.sampleWords]));
+    expect(byChar.get("日")).toEqual(["日本"]);
+    expect(byChar.get("修")).toEqual(["修理"]);
+  });
+
+  it("漢検モードで中学・常用(grade=8)が 4級(40) と 2級(20) に分離して集計・抽出される", async () => {
+    const db = await openMemoryDatabase();
+    const repo = new SqliteStudyRepository(db);
+
+    repo.bulkLoadMaster(
+      [
+        {
+          char: "握",
+          grade: 8,
+          kankenLevel: 40,
+          strokeCount: 12,
+          onYomi: ["アク"],
+          kunYomi: ["にぎ.る"],
+        },
+        {
+          char: "串",
+          grade: 8,
+          kankenLevel: 20,
+          strokeCount: 7,
+          onYomi: ["カン"],
+          kunYomi: ["くし"],
+        },
+      ],
+      [
+        {
+          id: "p_k4",
+          word: "握手",
+          reading: "あくしゅ",
+          targetKanjis: ["握"],
+          sentenceBefore: "",
+          sentenceTarget: "握手",
+          sentenceAfter: "する。",
+          grade: 8,
+          kankenLevel: 40,
+          source: "custom",
+        },
+        {
+          id: "p_k2",
+          word: "串焼",
+          reading: "くしやき",
+          targetKanjis: ["串"],
+          sentenceBefore: "",
+          sentenceTarget: "串焼",
+          sentenceAfter: "を食う。",
+          grade: 8,
+          kankenLevel: 20,
+          source: "custom",
+        },
+      ],
+      "kanken-test"
+    );
+
+    const defaults = repo.loadSettings();
+    expect(defaults.scopeMode).toBe("grade");
+    expect(defaults.targetKankenLevels).toEqual([70, 60, 50, 40, 30, 25, 20]);
+
+    repo.saveSettings({
+      ...defaults,
+      scopeMode: "kanken",
+      targetGrades: [4, 5],
+      targetKankenLevels: [40],
+    });
+    const reloaded = repo.loadSettings();
+    expect(reloaded.scopeMode).toBe("kanken");
+    expect(reloaded.targetGrades).toEqual([4, 5]);
+    expect(reloaded.targetKankenLevels).toEqual([40]);
+
+    expect(repo.getGradeProgress([40, 20], "kanken")).toEqual([
+      { grade: 40, learned: 0, total: 1 },
+      { grade: 20, learned: 0, total: 1 },
+    ]);
+    expect(repo.findNewProblems([40], 10, "kanken").map((p) => p.id)).toEqual([
+      "p_k4",
+    ]);
+    expect(repo.listKanjiCatalog([40], "kanken").map((k) => k.char)).toEqual([
+      "握",
+    ]);
+    expect(repo.listKanjiCatalog([20], "kanken").map((k) => k.char)).toEqual([
+      "串",
+    ]);
+
+    const now = 1_700_000_000_000;
+    repo.saveTestLog({
+      id: "tl1",
+      sessionId: "s-kanken",
+      char: "握",
+      problemId: "p_k4",
+      testedAt: now,
+      score: 90,
+      passed: true,
+      overridden: false,
+    });
+    repo.saveTestLog({
+      id: "tl2",
+      sessionId: "s-kanken",
+      char: "串",
+      problemId: "p_k2",
+      testedAt: now,
+      score: 20,
+      passed: false,
+      overridden: false,
+    });
+
+    const sessions = repo.listRecentTestSessions(5, "kanken");
+    expect(sessions[0].grades).toEqual([40, 20]);
+
+    const stats = repo.getGradeStudyStats([40, 20], "kanken");
+    expect(stats[0]).toMatchObject({
+      grade: 40,
+      totalKanji: 1,
+      testAttempts: 1,
+      testPassed: 1,
+    });
+    expect(stats[1]).toMatchObject({
+      grade: 20,
+      totalKanji: 1,
+      testAttempts: 1,
+      testPassed: 0,
+    });
+  });
+
+  it("旧スキーマDB（kanken_level / definition / learning_step 未追加）を開いてもエラーなく移行できる", async () => {
+    const SQL = await initSqlJs();
+    const db = new SQL.Database();
+    db.run(`
+      CREATE TABLE kanji(
+        char         TEXT PRIMARY KEY,
+        grade        INTEGER NOT NULL,
+        stroke_count INTEGER NOT NULL,
+        freq         INTEGER,
+        on_yomi      TEXT NOT NULL DEFAULT '',
+        kun_yomi     TEXT NOT NULL DEFAULT ''
+      );
+      CREATE TABLE problems(
+        id              TEXT PRIMARY KEY,
+        word            TEXT NOT NULL,
+        reading         TEXT NOT NULL,
+        sentence_before TEXT NOT NULL,
+        sentence_target TEXT NOT NULL,
+        sentence_after  TEXT NOT NULL,
+        grade           INTEGER NOT NULL,
+        source          TEXT NOT NULL DEFAULT 'tatoeba'
+      );
+      CREATE TABLE kanji_cards(
+        char           TEXT PRIMARY KEY,
+        due            INTEGER NOT NULL,
+        stability      REAL NOT NULL DEFAULT 0,
+        difficulty     REAL NOT NULL DEFAULT 0,
+        elapsed_days   INTEGER NOT NULL DEFAULT 0,
+        scheduled_days INTEGER NOT NULL DEFAULT 0,
+        reps           INTEGER NOT NULL DEFAULT 0,
+        lapses         INTEGER NOT NULL DEFAULT 0,
+        state          INTEGER NOT NULL DEFAULT 0,
+        last_review    INTEGER,
+        updated_at     INTEGER NOT NULL
+      );
+      INSERT INTO kanji(char, grade, stroke_count) VALUES ('握', 8, 12);
+    `);
+
+    expect(() => applySchemaAndMigrations(db)).not.toThrow();
+
+    const repo = new SqliteStudyRepository(db);
+    repo.bulkLoadMaster(
+      [
+        {
+          char: "握",
+          grade: 8,
+          kankenLevel: 40,
+          strokeCount: 12,
+          onYomi: ["アク"],
+          kunYomi: ["にぎ.る"],
+        },
+      ],
+      [
+        {
+          id: "p_mig",
+          word: "握手",
+          reading: "あくしゅ",
+          targetKanjis: ["握"],
+          sentenceBefore: "",
+          sentenceTarget: "握手",
+          sentenceAfter: "する。",
+          definition: "手を取り合うこと",
+          grade: 8,
+          kankenLevel: 40,
+          source: "custom",
+        },
+      ],
+      "joyo-v4"
+    );
+
+    expect(repo.listKanjiCatalog([40], "kanken").map((k) => k.char)).toEqual([
+      "握",
+    ]);
   });
 });

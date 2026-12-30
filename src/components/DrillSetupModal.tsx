@@ -1,13 +1,18 @@
 import { useEffect, useState } from "react";
-import { formatGradeLabel, formatTargetGradesSummary } from "../core/format";
-import type { DrillLoad, GradeProgress } from "../core/types";
+import {
+  formatScopeLevelLabel,
+  formatScopeSummary,
+} from "../core/scope";
+import type { DrillLoad, GradeProgress, ScopeMode } from "../core/types";
 import { IconArrowRight, IconClose } from "./Icons";
+import { SegmentedControl } from "./SegmentedControl";
 import styles from "./DrillSetupModal.module.css";
 
 export type DrillSetupMode = "random" | "new";
 
 interface DrillSetupModalProps {
   mode: DrillSetupMode;
+  scopeMode: ScopeMode;
   allGradeProgress: GradeProgress[];
   defaultGrades: number[];
   onClose: () => void;
@@ -43,6 +48,7 @@ function resolveInitialGrades(
 
 export function DrillSetupModal({
   mode,
+  scopeMode,
   allGradeProgress,
   defaultGrades,
   onClose,
@@ -128,7 +134,9 @@ export function DrillSetupModal({
 
         <section className={styles.section}>
           <div className={styles.sectionHeader}>
-            <span className={styles.sectionLabel}>出題する学年</span>
+            <span className={styles.sectionLabel}>
+              {scopeMode === "kanken" ? "出題する級" : "出題する学年"}
+            </span>
             <div className={styles.shortcutRow}>
               <button
                 type="button"
@@ -147,7 +155,11 @@ export function DrillSetupModal({
             </div>
           </div>
 
-          <div className={styles.gradeGrid}>
+          <div
+            className={`${styles.gradeGrid} ${
+              scopeMode === "kanken" ? styles.gradeGridKanken : ""
+            }`}
+          >
             {allGradeProgress.map((gp) => {
               const remaining = getRemaining(gp);
               const disabled = isRandom ? gp.total === 0 : remaining === 0;
@@ -165,7 +177,7 @@ export function DrillSetupModal({
                   onClick={() => toggleGrade(gp.grade)}
                 >
                   <span className={styles.gradeName}>
-                    {formatGradeLabel(gp.grade)}
+                    {formatScopeLevelLabel(gp.grade, scopeMode)}
                   </span>
                   <span className={styles.gradeMeta}>
                     {isRandom
@@ -181,7 +193,8 @@ export function DrillSetupModal({
 
           <div className={styles.summaryStrip}>
             <span>
-              出題範囲：<strong>{formatTargetGradesSummary(selectedGrades)}</strong>
+              出題範囲：
+              <strong>{formatScopeSummary(selectedGrades, scopeMode)}</strong>
             </span>
             <span className={styles.summaryCount}>
               {isRandom
@@ -195,20 +208,16 @@ export function DrillSetupModal({
           <div className={styles.sectionHeader}>
             <span className={styles.sectionLabel}>問題数</span>
           </div>
-          <div className={styles.countControl} role="group" aria-label="問題数">
-            {COUNT_OPTIONS.map((option) => (
-              <button
-                key={option}
-                type="button"
-                className={`${styles.countButton} ${
-                  count === option ? styles.countButtonActive : ""
-                }`}
-                onClick={() => setCount(option)}
-              >
-                {option}問
-              </button>
-            ))}
-          </div>
+          <SegmentedControl
+            fullWidth
+            ariaLabel="問題数"
+            value={count}
+            onChange={setCount}
+            options={COUNT_OPTIONS.map((option) => ({
+              value: option,
+              label: `${option}問`,
+            }))}
+          />
         </section>
 
         <footer className={styles.footer}>

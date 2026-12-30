@@ -127,11 +127,15 @@ export function flushPendingSave(): Promise<void> {
   return writeChain.catch(() => {});
 }
 
+export function applySchemaAndMigrations(db: Database): void {
+  db.run(schemaSql);
+  runMigrations(db);
+}
+
 export async function openMemoryDatabase(): Promise<Database> {
   const SQL = await initSqlJs();
   const db = new SQL.Database();
-  db.run(schemaSql);
-  runMigrations(db);
+  applySchemaAndMigrations(db);
   return db;
 }
 
@@ -141,8 +145,7 @@ export async function openPersistentDatabase(): Promise<Database> {
   });
   const saved = await loadSavedBytes();
   const db = saved ? new SQL.Database(saved) : new SQL.Database();
-  db.run(schemaSql);
-  runMigrations(db);
+  applySchemaAndMigrations(db);
   return db;
 }
 
@@ -155,6 +158,14 @@ function runMigrations(db: Database): void {
     );
   }
 
+  const kanjiRes = db.exec(`PRAGMA table_info(kanji)`);
+  const kanjiCols = kanjiRes[0]?.values.map((rows) => String(rows[1])) ?? [];
+  if (!kanjiCols.includes("kanken_level")) {
+    db.run(
+      `ALTER TABLE kanji ADD COLUMN kanken_level INTEGER NOT NULL DEFAULT 20`
+    );
+  }
+
   const problemRes = db.exec(`PRAGMA table_info(problems)`);
   const problemCols = problemRes[0]?.values.map((rows) => String(rows[1])) ?? [];
   if (!problemCols.includes("definition")) {
@@ -162,4 +173,16 @@ function runMigrations(db: Database): void {
       `ALTER TABLE problems ADD COLUMN definition TEXT NOT NULL DEFAULT ''`
     );
   }
+  if (!problemCols.includes("kanken_level")) {
+    db.run(
+      `ALTER TABLE problems ADD COLUMN kanken_level INTEGER NOT NULL DEFAULT 20`
+    );
+  }
+
+  db.run(
+    `CREATE INDEX IF NOT EXISTS idx_kanji_kanken_level ON kanji(kanken_level)`
+  );
+  db.run(
+    `CREATE INDEX IF NOT EXISTS idx_problems_kanken_level ON problems(kanken_level)`
+  );
 }

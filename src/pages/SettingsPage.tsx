@@ -1,9 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import type React from "react";
 import { IconCheck, IconDownload, IconUpload } from "../components/Icons";
+import { SegmentedControl } from "../components/SegmentedControl";
 import { Sidebar } from "../components/Sidebar";
 import type { NavTab } from "../components/Sidebar";
-import { formatGradeLabel } from "../core/format";
+import {
+  formatScopeLevelLabel,
+  getActiveTargetLevels,
+  sortScopeLevels,
+} from "../core/scope";
 import { previewReviewIntervals } from "../core/srs";
 import type { ReviewIntervalPreview } from "../core/srs";
 import type {
@@ -13,6 +18,7 @@ import type {
   JudgeStrictness,
   MaxReviewIntervalDays,
   ReviewPace,
+  ScopeMode,
 } from "../core/types";
 import { exportBackupJson, parseBackupJson } from "../platform/backup";
 import type { BackupPayload } from "../platform/backup";
@@ -40,6 +46,11 @@ const MAX_INTERVAL_OPTIONS: Array<{ value: MaxReviewIntervalDays; label: string 
   { value: 90, label: "3ヶ月" },
   { value: 180, label: "6ヶ月" },
   { value: 365, label: "1年" },
+];
+
+const SCOPE_MODE_OPTIONS: Array<{ value: ScopeMode; label: string }> = [
+  { value: "grade", label: "学年別" },
+  { value: "kanken", label: "漢検" },
 ];
 
 interface SettingsPageProps {
@@ -94,14 +105,24 @@ export function SettingsPage({
     settings.maxReviewIntervalDays,
   ]);
 
-  const toggleGrade = (grade: number) => {
-    const exists = settings.targetGrades.includes(grade);
-    // 最低1学年は残す
-    if (exists && settings.targetGrades.length <= 1) return;
-    const nextGrades = exists
-      ? settings.targetGrades.filter((g) => g !== grade)
-      : [...settings.targetGrades, grade].sort((a, b) => a - b);
-    void onUpdateSettings({ ...settings, targetGrades: nextGrades });
+  const activeLevels = getActiveTargetLevels(settings);
+
+  const toggleLevel = (level: number) => {
+    const mode = settings.scopeMode;
+    const exists = activeLevels.includes(level);
+    // 最低1区分は残す
+    if (exists && activeLevels.length <= 1) return;
+    const nextLevels = sortScopeLevels(
+      exists
+        ? activeLevels.filter((g) => g !== level)
+        : [...activeLevels, level],
+      mode
+    );
+    if (mode === "kanken") {
+      void onUpdateSettings({ ...settings, targetKankenLevels: nextLevels });
+    } else {
+      void onUpdateSettings({ ...settings, targetGrades: nextLevels });
+    }
   };
 
   const handleExport = async () => {
@@ -171,18 +192,38 @@ export function SettingsPage({
             <h1 className={styles.title}>設定</h1>
           </header>
 
-          {/* Card 1: 出題する学年範囲 */}
+          {/* Card 1: 出題範囲・分類モード */}
           <section className={styles.card}>
-            <div className={styles.cardHead}>
-              <h2 className={styles.cardTitle}>出題する学年範囲</h2>
-              <p className={styles.cardSub}>
-                「今日のドリル」や「新出漢字」で出題する学年を複数選択できます（最低1学年）。
-              </p>
+            <div className={styles.cardHeadRow}>
+              <div className={styles.cardHead}>
+                <h2 className={styles.cardTitle}>出題する範囲</h2>
+                <p className={styles.cardSub}>
+                  {settings.scopeMode === "kanken"
+                    ? "漢検10級〜2級の分類で全画面を表示します。学年別の選択範囲は別で保持されます。"
+                    : "小1〜中学・常用の分類で全画面を表示します。漢検モードの選択範囲は別で保持されます。"}
+                </p>
+              </div>
+              <SegmentedControl
+                ariaLabel="分類モード"
+                value={settings.scopeMode}
+                onChange={(nextMode) => {
+                  if (settings.scopeMode === nextMode) return;
+                  void onUpdateSettings({
+                    ...settings,
+                    scopeMode: nextMode,
+                  });
+                }}
+                options={SCOPE_MODE_OPTIONS}
+              />
             </div>
 
-            <div className={styles.gradeGrid}>
+            <div
+              className={`${styles.gradeGrid} ${
+                settings.scopeMode === "kanken" ? styles.gradeGridKanken : ""
+              }`}
+            >
               {allGradeProgress.map((gp) => {
-                const selected = settings.targetGrades.includes(gp.grade);
+                const selected = activeLevels.includes(gp.grade);
                 return (
                   <button
                     key={gp.grade}
@@ -191,11 +232,11 @@ export function SettingsPage({
                     className={`${styles.gradeCard} ${
                       selected ? styles.gradeCardSelected : ""
                     }`}
-                    onClick={() => toggleGrade(gp.grade)}
+                    onClick={() => toggleLevel(gp.grade)}
                   >
                     <div className={styles.gradeCardTop}>
                       <span className={styles.gradeName}>
-                        {formatGradeLabel(gp.grade)}
+                        {formatScopeLevelLabel(gp.grade, settings.scopeMode)}
                       </span>
                       <span
                         className={`${styles.checkBadge} ${
@@ -272,27 +313,17 @@ export function SettingsPage({
                     「ゆったり」は間隔が伸びて1日の復習量が減ります。「しっかり」は忘れにくい代わりに復習が増えます。
                   </div>
                 </div>
-                <div className={styles.segment} role="group" aria-label="復習のペース">
-                  {REVIEW_PACE_OPTIONS.map((opt) => (
-                    <button
-                      key={opt.value}
-                      type="button"
-                      className={`${styles.segmentButton} ${
-                        settings.reviewPace === opt.value
-                          ? styles.segmentButtonActive
-                          : ""
-                      }`}
-                      onClick={() => {
-                        void onUpdateSettings({
-                          ...settings,
-                          reviewPace: opt.value,
-                        });
-                      }}
-                    >
-                      {opt.label}
-                    </button>
-                  ))}
-                </div>
+                <SegmentedControl
+                  ariaLabel="復習のペース"
+                  value={settings.reviewPace}
+                  onChange={(reviewPace) => {
+                    void onUpdateSettings({
+                      ...settings,
+                      reviewPace,
+                    });
+                  }}
+                  options={REVIEW_PACE_OPTIONS}
+                />
               </div>
 
               <div className={styles.settingRow}>
@@ -332,31 +363,17 @@ export function SettingsPage({
                     数日あいて復習が溜まったとき、「思い出しやすい順」は期限超過が浅い字から出題してテンポよく復帰できます。
                   </div>
                 </div>
-                <div
-                  className={styles.segment}
-                  role="group"
-                  aria-label="復習が溜まったときの優先順"
-                >
-                  {BACKLOG_ORDER_OPTIONS.map((opt) => (
-                    <button
-                      key={opt.value}
-                      type="button"
-                      className={`${styles.segmentButton} ${
-                        settings.backlogOrder === opt.value
-                          ? styles.segmentButtonActive
-                          : ""
-                      }`}
-                      onClick={() => {
-                        void onUpdateSettings({
-                          ...settings,
-                          backlogOrder: opt.value,
-                        });
-                      }}
-                    >
-                      {opt.label}
-                    </button>
-                  ))}
-                </div>
+                <SegmentedControl
+                  ariaLabel="復習が溜まったときの優先順"
+                  value={settings.backlogOrder}
+                  onChange={(backlogOrder) => {
+                    void onUpdateSettings({
+                      ...settings,
+                      backlogOrder,
+                    });
+                  }}
+                  options={BACKLOG_ORDER_OPTIONS}
+                />
               </div>
 
               <div className={styles.settingRow}>
@@ -366,31 +383,17 @@ export function SettingsPage({
                     何度も正解した漢字を最長どこまで空けるか決めます。長くするほど1日あたりの復習総量が減ります。
                   </div>
                 </div>
-                <div
-                  className={styles.segment}
-                  role="group"
-                  aria-label="定着した字の最長間隔"
-                >
-                  {MAX_INTERVAL_OPTIONS.map((opt) => (
-                    <button
-                      key={opt.value}
-                      type="button"
-                      className={`${styles.segmentButton} ${
-                        settings.maxReviewIntervalDays === opt.value
-                          ? styles.segmentButtonActive
-                          : ""
-                      }`}
-                      onClick={() => {
-                        void onUpdateSettings({
-                          ...settings,
-                          maxReviewIntervalDays: opt.value,
-                        });
-                      }}
-                    >
-                      {opt.label}
-                    </button>
-                  ))}
-                </div>
+                <SegmentedControl
+                  ariaLabel="定着した字の最長間隔"
+                  value={settings.maxReviewIntervalDays}
+                  onChange={(maxReviewIntervalDays) => {
+                    void onUpdateSettings({
+                      ...settings,
+                      maxReviewIntervalDays,
+                    });
+                  }}
+                  options={MAX_INTERVAL_OPTIONS}
+                />
               </div>
             </div>
           </section>
@@ -409,22 +412,17 @@ export function SettingsPage({
                     スタンプ帳に本日分が押印される目標文字数です。
                   </div>
                 </div>
-                <div className={styles.segment} role="group" aria-label="1日の目標文字数">
-                  {DAILY_GOAL_OPTIONS.map((goal) => (
-                    <button
-                      key={goal}
-                      type="button"
-                      className={`${styles.segmentButton} ${
-                        settings.dailyGoal === goal ? styles.segmentButtonActive : ""
-                      }`}
-                      onClick={() => {
-                        void onUpdateSettings({ ...settings, dailyGoal: goal });
-                      }}
-                    >
-                      {goal}字
-                    </button>
-                  ))}
-                </div>
+                <SegmentedControl
+                  ariaLabel="1日の目標文字数"
+                  value={settings.dailyGoal}
+                  onChange={(dailyGoal) => {
+                    void onUpdateSettings({ ...settings, dailyGoal });
+                  }}
+                  options={DAILY_GOAL_OPTIONS.map((goal) => ({
+                    value: goal,
+                    label: `${goal}字`,
+                  }))}
+                />
               </div>
 
               <div className={styles.settingRow}>
@@ -486,27 +484,17 @@ export function SettingsPage({
                     「やや甘め」は認識候補の上位3位以内・形の許容幅を広げて正解にします。
                   </div>
                 </div>
-                <div className={styles.segment} role="group" aria-label="手書き判定の厳しさ">
-                  {STRICTNESS_OPTIONS.map((opt) => (
-                    <button
-                      key={opt.value}
-                      type="button"
-                      className={`${styles.segmentButton} ${
-                        settings.judgeStrictness === opt.value
-                          ? styles.segmentButtonActive
-                          : ""
-                      }`}
-                      onClick={() => {
-                        void onUpdateSettings({
-                          ...settings,
-                          judgeStrictness: opt.value,
-                        });
-                      }}
-                    >
-                      {opt.label}
-                    </button>
-                  ))}
-                </div>
+                <SegmentedControl
+                  ariaLabel="手書き判定の厳しさ"
+                  value={settings.judgeStrictness}
+                  onChange={(judgeStrictness) => {
+                    void onUpdateSettings({
+                      ...settings,
+                      judgeStrictness,
+                    });
+                  }}
+                  options={STRICTNESS_OPTIONS}
+                />
               </div>
             </div>
           </section>

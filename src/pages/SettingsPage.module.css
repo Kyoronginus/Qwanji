@@ -71,10 +71,22 @@
 }
 
 /* Grade Selection Grid */
+.cardHeadRow {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
 .gradeGrid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 10px;
+}
+
+.gradeGridKanken {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
 }
 
 .gradeCard {

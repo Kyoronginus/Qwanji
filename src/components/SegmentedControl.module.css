@@ -1,0 +1,72 @@
+.track {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+  border-radius: var(--radius-sm);
+  background-color: #eaefe4;
+  flex-shrink: 0;
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.fullWidth {
+  display: flex;
+  width: 100%;
+}
+
+.thumb {
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  left: 0;
+  border-radius: 9px;
+  background-color: var(--color-surface);
+  box-shadow: var(--shadow-xs);
+  opacity: 0;
+  pointer-events: none;
+  will-change: transform, width;
+}
+
+.thumb[data-dragging="true"] {
+  box-shadow: 0 2px 6px rgba(24, 60, 40, 0.1);
+}
+
+.button {
+  position: relative;
+  z-index: 1;
+  min-width: 64px;
+  height: 34px;
+  padding: 0 13px;
+  border-radius: 9px;
+  border: none;
+  background: transparent;
+  color: var(--color-text-secondary);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 160ms ease;
+}
+
+.fullWidth .button {
+  flex: 1;
+  min-width: 0;
+}
+
+.button:hover {
+  color: var(--color-text);
+}
+
+.buttonActive {
+  color: var(--color-text);
+  font-weight: 700;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .thumb {
+    transition: none !important;
+  }
+}

@@ -11,18 +11,20 @@ import {
   IconSliders,
   IconTarget,
 } from "../components/Icons";
+import { SegmentedControl } from "../components/SegmentedControl";
 import { Sidebar } from "../components/Sidebar";
 import type { NavTab } from "../components/Sidebar";
 import { StampBookModal } from "../components/StampBookModal";
-import { formatTargetGradesSummary } from "../core/format";
+import { formatScopeSummary } from "../core/scope";
 import type { DailyDrillPlan } from "../core/session";
 import type { ContinuitySummary } from "../core/stamps";
-import type { DrillLoad, GradeProgress } from "../core/types";
+import type { DrillLoad, GradeProgress, ScopeMode } from "../core/types";
 import type { DashboardSummary } from "../platform/repository";
 import styles from "./HomePage.module.css";
 
 interface HomePageProps {
   now: number;
+  scopeMode: ScopeMode;
   summary: DashboardSummary;
   continuity: ContinuitySummary;
   allGradeProgress: GradeProgress[];
@@ -45,6 +47,7 @@ const LOAD_OPTIONS: DrillLoad[] = [5, 10, 20];
 
 export function HomePage({
   now,
+  scopeMode,
   summary,
   continuity,
   allGradeProgress,
@@ -82,7 +85,7 @@ export function HomePage({
     Math.round((continuity.todayCount / continuity.dailyGoal) * 100)
   );
 
-  const targetGradesLabel = formatTargetGradesSummary(targetGrades);
+  const targetGradesLabel = formatScopeSummary(targetGrades, scopeMode);
   const targetProgressPct =
     targetTotalCount > 0
       ? Math.round((targetLearnedCount / targetTotalCount) * 100)
@@ -235,20 +238,16 @@ export function HomePage({
             </div>
 
             <div className={styles.actionStack}>
-              <div className={styles.loadControl} role="group" aria-label="問題数">
-                {LOAD_OPTIONS.map((count) => (
-                  <button
-                    key={count}
-                    type="button"
-                    className={`${styles.loadButton} ${
-                      drillLoad === count ? styles.loadButtonActive : ""
-                    }`}
-                    onClick={() => onChangeLoad(count)}
-                  >
-                    {count}問
-                  </button>
-                ))}
-              </div>
+              <SegmentedControl
+                fullWidth
+                ariaLabel="問題数"
+                value={drillLoad}
+                onChange={onChangeLoad}
+                options={LOAD_OPTIONS.map((count) => ({
+                  value: count,
+                  label: `${count}問`,
+                }))}
+              />
 
               <button
                 type="button"
@@ -363,6 +362,7 @@ export function HomePage({
       {setupModalMode && (
         <DrillSetupModal
           mode={setupModalMode}
+          scopeMode={scopeMode}
           allGradeProgress={allGradeProgress}
           defaultGrades={targetGrades}
           onClose={() => setSetupModalMode(null)}

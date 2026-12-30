@@ -3,6 +3,7 @@ PRAGMA foreign_keys = ON;
 CREATE TABLE IF NOT EXISTS kanji(
   char         TEXT PRIMARY KEY,
   grade        INTEGER NOT NULL,
+  kanken_level INTEGER NOT NULL DEFAULT 20,
   stroke_count INTEGER NOT NULL,
   freq         INTEGER,
   on_yomi      TEXT NOT NULL DEFAULT '',
@@ -18,6 +19,7 @@ CREATE TABLE IF NOT EXISTS problems(
   sentence_after  TEXT NOT NULL,
   definition      TEXT NOT NULL DEFAULT '',
   grade           INTEGER NOT NULL,
+  kanken_level    INTEGER NOT NULL DEFAULT 20,
   source          TEXT NOT NULL DEFAULT 'tatoeba'
 );
 

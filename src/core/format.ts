@@ -1,3 +1,4 @@
+import { formatScopeLevelLabel, formatScopeSummary } from "./scope";
 import type { CardState } from "./types";
 
 export function formatRelativeDue(dueMs: number, nowMs: number): string {
@@ -32,50 +33,14 @@ export function formatCardState(state: CardState): string {
 }
 
 export function formatGradeLabel(grade: number): string {
-  if (grade >= 1 && grade <= 6) return `小${grade}`;
-  return "中学・常用";
-}
-
-const GRADE_ORDER = [1, 2, 3, 4, 5, 6, 8];
-
-function formatCompactGrade(grade: number): string {
-  return grade >= 1 && grade <= 6 ? `小${grade}` : "中学常用";
+  return formatScopeLevelLabel(grade, "grade");
 }
 
 /**
  * 選択中の学年配列を短い範囲表記へまとめる（例: [1,2,3] -> "小1〜小3", [4,5,6,8] -> "小4〜中学常用"）。
  */
 export function formatTargetGradesSummary(grades: number[]): string {
-  const unique = GRADE_ORDER.filter((g) => grades.includes(g));
-  if (unique.length === 0) return "未選択";
-  if (unique.length === GRADE_ORDER.length) return "全常用漢字";
-
-  const ranges: string[] = [];
-  let startIdx = GRADE_ORDER.indexOf(unique[0]);
-  let prevIdx = startIdx;
-
-  const pushRange = (from: number, to: number) => {
-    if (from === to) {
-      ranges.push(formatCompactGrade(GRADE_ORDER[from]));
-    } else {
-      ranges.push(
-        `${formatCompactGrade(GRADE_ORDER[from])}〜${formatCompactGrade(GRADE_ORDER[to])}`
-      );
-    }
-  };
-
-  for (let i = 1; i < unique.length; i++) {
-    const idx = GRADE_ORDER.indexOf(unique[i]);
-    if (idx === prevIdx + 1) {
-      prevIdx = idx;
-    } else {
-      pushRange(startIdx, prevIdx);
-      startIdx = idx;
-      prevIdx = idx;
-    }
-  }
-  pushRange(startIdx, prevIdx);
-  return ranges.join("・");
+  return formatScopeSummary(grades, "grade");
 }
 
 export function formatDuration(ms: number): string {

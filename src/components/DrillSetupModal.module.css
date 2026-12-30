@@ -119,6 +119,10 @@
   gap: 8px;
 }
 
+.gradeGridKanken {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
 .gradeCard {
   padding: 10px 12px;
   border-radius: var(--radius-sm);
