@@ -13,7 +13,11 @@
   height: 100%;
   max-width: 1120px;
   margin: 0 auto;
-  padding: clamp(16px, 2.8dvh, 28px) clamp(18px, 2.6vw, 32px);
+  padding:
+    calc(clamp(16px, 2.8dvh, 28px) + var(--sat))
+    calc(clamp(18px, 2.6vw, 32px) + var(--sar))
+    calc(clamp(16px, 2.8dvh, 28px) + var(--sab))
+    clamp(18px, 2.6vw, 32px);
   display: flex;
   flex-direction: column;
   gap: clamp(12px, 2dvh, 20px);
@@ -426,7 +430,7 @@
   .stage {
     max-width: 820px;
     width: 100%;
-    padding: 20px 24px 24px;
+    padding: 20px calc(24px + var(--sar)) calc(24px + var(--sab)) calc(24px + var(--sal));
   }
 }
 

@@ -15,7 +15,11 @@
   height: 100%;
   max-width: 1120px;
   margin: 0 auto;
-  padding: clamp(16px, 3.8dvh, 36px) clamp(18px, 2.6vw, 32px);
+  padding:
+    calc(clamp(16px, 3.8dvh, 36px) + var(--sat))
+    calc(clamp(18px, 2.6vw, 32px) + var(--sar))
+    calc(clamp(16px, 3.8dvh, 36px) + var(--sab))
+    clamp(18px, 2.6vw, 32px);
   display: flex;
   flex-direction: column;
   justify-content: center;
@@ -602,7 +606,7 @@
     min-height: 0;
     overflow-y: auto;
     justify-content: center;
-    padding: 28px 24px 32px;
+    padding: 28px calc(24px + var(--sar)) calc(32px + var(--sab)) calc(24px + var(--sal));
     gap: 20px;
   }
 

@@ -12,7 +12,11 @@
   min-height: 0;
   height: 100%;
   overflow-y: auto;
-  padding: clamp(16px, 2.8dvh, 28px) clamp(18px, 2.6vw, 32px);
+  padding:
+    calc(clamp(16px, 2.8dvh, 28px) + var(--sat))
+    calc(clamp(18px, 2.6vw, 32px) + var(--sar))
+    calc(clamp(16px, 2.8dvh, 28px) + var(--sab))
+    clamp(18px, 2.6vw, 32px);
 }
 
 .content {
@@ -423,7 +427,7 @@
   }
 
   .stage {
-    padding: 20px 24px 28px;
+    padding: 20px calc(24px + var(--sar)) calc(28px + var(--sab)) calc(24px + var(--sal));
   }
 }
 

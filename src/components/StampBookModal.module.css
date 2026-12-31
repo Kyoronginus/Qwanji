@@ -7,7 +7,11 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 24px;
+  padding:
+    calc(24px + var(--sat))
+    calc(24px + var(--sar))
+    calc(24px + var(--sab))
+    calc(24px + var(--sal));
 }
 
 .modal {

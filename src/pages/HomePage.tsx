@@ -71,9 +71,9 @@ export function HomePage({
   const mascotMood: FudemaruMood = isFresh
     ? "waving"
     : drillLoad === 5
-      ? "book"
+      ? "glasses"
       : drillLoad === 10
-        ? "glasses"
+        ? "book"
         : "determined";
 
   const heroTitle = isFresh ? "最初の学習" : "今日の学習";

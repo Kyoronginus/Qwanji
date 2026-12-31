@@ -11,8 +11,12 @@
 
 /* Top Progress Bar */
 .topBar {
-  height: clamp(48px, 7.5dvh, 64px);
-  padding: 0 clamp(16px, 2.5vw, 32px);
+  height: calc(clamp(48px, 7.5dvh, 64px) + var(--sat));
+  padding:
+    var(--sat)
+    calc(clamp(16px, 2.5vw, 32px) + var(--sar))
+    0
+    calc(clamp(16px, 2.5vw, 32px) + var(--sal));
   display: flex;
   align-items: center;
   gap: clamp(12px, 2vw, 24px);
@@ -69,7 +73,11 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: clamp(6px, 1.4dvh, 14px) 24px;
+  padding:
+    clamp(6px, 1.4dvh, 14px)
+    calc(24px + var(--sar))
+    clamp(6px, 1.4dvh, 14px)
+    calc(24px + var(--sal));
   overflow: hidden;
 }
 
@@ -243,8 +251,12 @@
 
 /* Bottom Bar */
 .footerBar {
-  height: clamp(68px, 11dvh, 88px);
-  padding: 0 clamp(18px, 3vw, 40px);
+  height: calc(clamp(68px, 11dvh, 88px) + var(--sab));
+  padding:
+    0
+    calc(clamp(18px, 3vw, 40px) + var(--sar))
+    var(--sab)
+    calc(clamp(18px, 3vw, 40px) + var(--sal));
   background-color: var(--color-surface);
   border-top: 1px solid var(--color-border);
   display: flex;
@@ -428,12 +440,12 @@
 
 @media (max-width: 860px), (orientation: portrait) and (max-width: 1100px) {
   .topBar {
-    height: 60px;
-    padding: 0 24px;
+    height: calc(60px + var(--sat));
+    padding: var(--sat) calc(24px + var(--sar)) 0 calc(24px + var(--sal));
   }
 
   .center {
-    padding: 16px 24px;
+    padding: 16px calc(24px + var(--sar)) 16px calc(24px + var(--sal));
   }
 
   .stageColumn {
@@ -442,8 +454,8 @@
 
   .footerBar {
     height: auto;
-    min-height: 80px;
-    padding: 14px 24px;
+    min-height: calc(80px + var(--sab));
+    padding: 14px calc(24px + var(--sar)) calc(14px + var(--sab)) calc(24px + var(--sal));
     flex-wrap: wrap;
   }
 }

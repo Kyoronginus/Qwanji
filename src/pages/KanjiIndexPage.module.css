@@ -13,7 +13,11 @@
   height: 100%;
   max-width: 1120px;
   margin: 0 auto;
-  padding: clamp(16px, 2.6dvh, 24px) clamp(18px, 2.4vw, 28px);
+  padding:
+    calc(clamp(16px, 2.6dvh, 24px) + var(--sat))
+    calc(clamp(18px, 2.4vw, 28px) + var(--sar))
+    calc(clamp(16px, 2.6dvh, 24px) + var(--sab))
+    clamp(18px, 2.4vw, 28px);
   display: flex;
   gap: 20px;
   overflow: hidden;
@@ -582,7 +586,7 @@
   .stage {
     flex-direction: column;
     overflow: hidden;
-    padding: 18px 24px 20px;
+    padding: calc(18px + var(--sat)) calc(24px + var(--sar)) calc(20px + var(--sab)) 24px;
     gap: 16px;
     max-width: 820px;
     width: 100%;
@@ -647,6 +651,10 @@
 @media (max-width: 860px), (orientation: portrait) and (max-width: 1100px) {
   .shell {
     flex-direction: column;
+  }
+
+  .stage {
+    padding: 18px calc(24px + var(--sar)) calc(20px + var(--sab)) calc(24px + var(--sal));
   }
 }
 
