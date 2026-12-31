@@ -97,6 +97,15 @@ export function KanjiCanvas({
   const strokesRef = useRef<InkPoint[][]>([]);
   const currentStrokeRef = useRef<InkPoint[] | null>(null);
   const activePointerIdRef = useRef<number | null>(null);
+  const onStrokesChangeRef = useRef(onStrokesChange);
+  const onInkChangeRef = useRef(onInkChange);
+  const sizeRef = useRef(size);
+
+  useEffect(() => {
+    onStrokesChangeRef.current = onStrokesChange;
+    onInkChangeRef.current = onInkChange;
+    sizeRef.current = size;
+  }, [onStrokesChange, onInkChange, size]);
 
   const redraw = useCallback(() => {
     const canvas = canvasRef.current;
@@ -152,6 +161,45 @@ export function KanjiCanvas({
     };
   }, [guideChar, size, redraw]);
 
+  const commitActiveStroke = useCallback(() => {
+    if (currentStrokeRef.current && currentStrokeRef.current.length > 0) {
+      strokesRef.current = [...strokesRef.current, currentStrokeRef.current];
+      onStrokesChangeRef.current?.(
+        toNormalizedStrokes(strokesRef.current, sizeRef.current)
+      );
+      onInkChangeRef.current?.(strokesRef.current);
+    }
+    currentStrokeRef.current = null;
+    activePointerIdRef.current = null;
+    redraw();
+  }, [redraw]);
+
+  // iPadOS WebKit のスクリブル/選択/スクロール判定やキャプチャ抜けによるロックを防ぐ
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+
+    const preventTouchDefault = (e: TouchEvent) => {
+      e.preventDefault();
+    };
+    const onWindowPointerEnd = (e: PointerEvent) => {
+      if (e.pointerId !== activePointerIdRef.current) return;
+      commitActiveStroke();
+    };
+
+    canvas.addEventListener("touchstart", preventTouchDefault, { passive: false });
+    canvas.addEventListener("touchmove", preventTouchDefault, { passive: false });
+    window.addEventListener("pointerup", onWindowPointerEnd);
+    window.addEventListener("pointercancel", onWindowPointerEnd);
+
+    return () => {
+      canvas.removeEventListener("touchstart", preventTouchDefault);
+      canvas.removeEventListener("touchmove", preventTouchDefault);
+      window.removeEventListener("pointerup", onWindowPointerEnd);
+      window.removeEventListener("pointercancel", onWindowPointerEnd);
+    };
+  }, [commitActiveStroke]);
+
   const getLocalPoint = (
     clientX: number,
     clientY: number,
@@ -165,15 +213,24 @@ export function KanjiCanvas({
 
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (penOnly && e.pointerType !== "pen") return;
-    if (activePointerIdRef.current !== null) return;
+
+    // Apple Pencil は同時1本のため、前回のポインタが未終了のまま残っていれば確定して続行
+    if (activePointerIdRef.current !== null) {
+      if (e.pointerType !== "pen") return;
+      commitActiveStroke();
+    }
 
     e.preventDefault();
 
     const canvas = canvasRef.current;
     if (!canvas) return;
 
-    // 枠外にペンがはみ出しても pointerup を確実に受け取る
-    canvas.setPointerCapture(e.pointerId);
+    // 枠外にペンがはみ出しても pointerup を受け取れるよう試みる（WebKit では失敗し得る）
+    try {
+      canvas.setPointerCapture(e.pointerId);
+    } catch {
+      // キャプチャ不可の場合は window の pointerup/pointercancel リスナーで回収する
+    }
     activePointerIdRef.current = e.pointerId;
 
     const rect = canvas.getBoundingClientRect();
@@ -187,12 +244,15 @@ export function KanjiCanvas({
     if (e.pointerId !== activePointerIdRef.current) return;
     if (!currentStrokeRef.current) return;
 
+    e.preventDefault();
+
     const canvas = canvasRef.current;
     if (!canvas) return;
 
     const rect = canvas.getBoundingClientRect();
-    // 高速なペン移動で間引かれた中間座標も回収する（対応ブラウザ）
-    const events = e.nativeEvent.getCoalescedEvents?.() ?? [e.nativeEvent];
+    // iPadOS WebKit は getCoalescedEvents() が空配列 [] を返すことがあるため length > 0 を確認
+    const coalesced = e.nativeEvent.getCoalescedEvents?.();
+    const events = coalesced && coalesced.length > 0 ? coalesced : [e.nativeEvent];
     for (const ev of events) {
       currentStrokeRef.current.push(
         getLocalPoint(ev.clientX, ev.clientY, rect, ev.timeStamp)
@@ -205,21 +265,22 @@ export function KanjiCanvas({
     if (e.pointerId !== activePointerIdRef.current) return;
 
     const canvas = canvasRef.current;
-    if (canvas && canvas.hasPointerCapture(e.pointerId)) {
-      canvas.releasePointerCapture(e.pointerId);
+    if (canvas) {
+      try {
+        if (canvas.hasPointerCapture(e.pointerId)) {
+          canvas.releasePointerCapture(e.pointerId);
+        }
+      } catch {
+        // 既に解放済みの場合は無視
+      }
     }
 
-    if (currentStrokeRef.current && currentStrokeRef.current.length > 0) {
-      strokesRef.current = [...strokesRef.current, currentStrokeRef.current];
-      onStrokesChange?.(toNormalizedStrokes(strokesRef.current, size));
-      onInkChange?.(strokesRef.current);
-    }
-    currentStrokeRef.current = null;
-    activePointerIdRef.current = null;
-    redraw();
+    commitActiveStroke();
   };
 
   const handleUndo = () => {
+    activePointerIdRef.current = null;
+    currentStrokeRef.current = null;
     if (strokesRef.current.length === 0) return;
     strokesRef.current = strokesRef.current.slice(0, -1);
     onStrokesChange?.(toNormalizedStrokes(strokesRef.current, size));
@@ -228,6 +289,7 @@ export function KanjiCanvas({
   };
 
   const handleClear = () => {
+    activePointerIdRef.current = null;
     strokesRef.current = [];
     currentStrokeRef.current = null;
     onStrokesChange?.([]);

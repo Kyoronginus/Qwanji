@@ -94,18 +94,26 @@ export function StudyPage({
 
   const problem = problems[index];
   const charCount = problem.targetKanjis.length;
-  const canvasGap = viewport.w < 720 ? 16 : 28;
+  const isPortrait = viewport.h > viewport.w;
+  const isGrid2x2 = isPortrait && charCount >= 4;
+  const rows = isGrid2x2 ? 2 : 1;
+  const cols = isGrid2x2 ? 2 : charCount;
+  const canvasGap = viewport.w < 720 ? 16 : isPortrait ? (cols >= 3 ? 16 : 22) : 28;
 
   // デバイスの縦横比に合わせて1画面に収まるキャンバスサイズを算出（スクロール防止）
-  const maxByHeight = viewport.h - 356;
-  const maxByWidth = Math.floor(
-    (viewport.w - 64 - Math.max(0, charCount - 1) * canvasGap) / Math.max(1, charCount)
+  const perRowChrome = 82;
+  const maxByHeight = Math.floor(
+    (viewport.h - 274 - rows * perRowChrome - (rows - 1) * canvasGap) / rows
   );
-  const canvasSize = Math.max(164, Math.min(292, maxByHeight, maxByWidth));
+  const maxByWidth = Math.floor(
+    (viewport.w - 48 - Math.max(0, cols - 1) * canvasGap) / Math.max(1, cols)
+  );
+  const maxCap = isPortrait ? (charCount <= 2 ? 336 : 264) : 292;
+  const canvasSize = Math.max(152, Math.min(maxCap, maxByHeight, maxByWidth));
   const stageWidth =
-    charCount === 1
+    cols === 1
       ? Math.max(460, canvasSize)
-      : charCount * canvasSize + (charCount - 1) * canvasGap;
+      : Math.max(isPortrait ? 520 : 0, cols * canvasSize + (cols - 1) * canvasGap);
 
   const isReviewProblem = problem.targetKanjis.some(
     (ch) => repo.getCard(ch) !== null
@@ -460,7 +468,10 @@ export function StudyPage({
           </div>
 
           {/* Kanji Canvases (Always clearable/editable so user can practice right on the canvas after a mistake) */}
-          <div className={styles.canvasRow} style={{ gap: `${canvasGap}px` }}>
+          <div
+            className={`${styles.canvasRow} ${isGrid2x2 ? styles.canvasGrid2x2 : ""}`}
+            style={{ gap: `${canvasGap}px` }}
+          >
             {problem.targetKanjis.map((char, pos) => {
               const item = finalResults?.[pos];
               const canvasStatus = !item

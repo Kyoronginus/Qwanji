@@ -10,6 +10,7 @@ import type {
     KanjiCatalogItem,
     KanjiMeta,
     MaxReviewIntervalDays,
+    NewKanjiOrder,
     Problem,
     RetentionRow,
     ReviewLog,
@@ -25,8 +26,18 @@ import {
     gradeToDefaultKankenLevel,
     sortLevels,
 } from "../core/scope";
+import {
+    normalizeVocabTier,
+    orderItemsByTierPriority,
+    orderItemsByTierWeight,
+} from "../core/vocab";
+import type { VocabSelectionOptions } from "../core/vocab";
 import type { StampLogEntry } from "../core/stamps";
 import type { BackupPayload } from "./backup";
+
+export interface NewProblemSelectionOptions extends VocabSelectionOptions {
+    order?: NewKanjiOrder;
+}
 
 export const DEFAULT_SETTINGS: AppSettings = {
     targetGrades: [...DEFAULT_TARGET_LEVELS],
@@ -38,7 +49,9 @@ export const DEFAULT_SETTINGS: AppSettings = {
     reviewPace: "balanced",
     fastTrackKnown: true,
     backlogOrder: "easiest_first",
+    newKanjiOrder: "balanced",
     maxReviewIntervalDays: 180,
+    excludeRareVocab: false,
 };
 
 export interface DashboardSummary {
@@ -122,12 +135,13 @@ export class SqliteStudyRepository {
     upsertProblem(problem: Problem): void {
         const kankenLevel =
             problem.kankenLevel ?? gradeToDefaultKankenLevel(problem.grade);
+        const vocabTier = normalizeVocabTier(problem.vocabTier);
         this.runInTransaction(() => {
             this.db.run(
                 `
                 INSERT INTO problems (
-                    id, word, reading, sentence_before, sentence_target, sentence_after, definition, grade, kanken_level, source
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    id, word, reading, sentence_before, sentence_target, sentence_after, definition, grade, kanken_level, vocab_tier, source
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                  ON CONFLICT (id) DO UPDATE SET
                     word = excluded.word,
                     reading = excluded.reading,
@@ -137,6 +151,7 @@ export class SqliteStudyRepository {
                     definition = excluded.definition,
                     grade = excluded.grade,
                     kanken_level = excluded.kanken_level,
+                    vocab_tier = excluded.vocab_tier,
                     source = excluded.source
                 `,
                 [
@@ -149,6 +164,7 @@ export class SqliteStudyRepository {
                     problem.definition ?? "",
                     problem.grade,
                     kankenLevel,
+                    vocabTier,
                     problem.source,
                 ]
             )
@@ -281,6 +297,7 @@ export class SqliteStudyRepository {
             kankenLevel: Number(
                 r.kanken_level ?? gradeToDefaultKankenLevel(grade)
             ),
+            vocabTier: normalizeVocabTier(r.vocab_tier),
             source: String(r.source) as Problem["source"],
         };
     }
@@ -289,20 +306,16 @@ export class SqliteStudyRepository {
         now: number,
         limit = 20,
         order: BacklogOrder = "easiest_first",
-        levels?: number[]
+        levels?: number[],
+        options: VocabSelectionOptions = {}
     ): Problem[] {
+        if (limit <= 0) return [];
         if (levels !== undefined && levels.length === 0) return [];
         const hasLevels = levels !== undefined;
         const placeholders = hasLevels ? levels.map(() => "?").join(", ") : "";
-        const cardDueOrder =
-            order === "oldest_first" ? "card_due ASC" : "card_due DESC";
-        const wordDueOrder =
-            order === "oldest_first"
-                ? "word_min_due ASC, word_max_due ASC"
-                : "word_min_due DESC, word_max_due DESC";
         const params: SqlValue[] = hasLevels
-            ? [now, ...levels, ...levels, limit]
-            : [now, limit];
+            ? [now, ...levels, ...levels]
+            : [now];
         const rows = this.queryAll(
             `WITH due_cards AS (
                SELECT c.char, c.due AS card_due
@@ -324,6 +337,7 @@ export class SqliteStudyRepository {
                  p.definition,
                  p.grade,
                  p.kanken_level,
+                 p.vocab_tier,
                  p.source,
                  ${hasLevels ? `CASE WHEN p.kanken_level IN (${placeholders}) THEN 0 ELSE 1 END` : "0"} AS scope_rank
                FROM due_cards dc
@@ -349,37 +363,131 @@ export class SqliteStudyRepository {
                  ) AS sentence_rn
                FROM char_problem cp
                JOIN word_due wd ON wd.word = cp.word
-             ),
-             per_char AS (
-               SELECT
-                 *,
-                 ROW_NUMBER() OVER (
-                   PARTITION BY char
-                   ORDER BY scope_rank ASC, ${wordDueOrder}, RANDOM()
-                 ) AS char_rn
-               FROM char_word
-               WHERE sentence_rn = 1
-             ),
-             deduped AS (
-               SELECT
-                 *,
-                 ROW_NUMBER() OVER (
-                   PARTITION BY word
-                   ORDER BY char_rn ASC, ${cardDueOrder}
-                 ) AS dedup_rn
-               FROM per_char
-               WHERE char_rn <= 3
              )
-             SELECT id, word, reading, sentence_before, sentence_target,
-                    sentence_after, definition, grade, kanken_level, source
-             FROM deduped
-             WHERE dedup_rn = 1
-             ORDER BY char_rn ASC, ${cardDueOrder}, RANDOM()
-             LIMIT ?`,
+             SELECT char, card_due, scope_rank, word_min_due, word_max_due,
+                    id, word, reading, sentence_before, sentence_target,
+                    sentence_after, definition, grade, kanken_level, vocab_tier, source
+             FROM char_word
+             WHERE sentence_rn = 1`,
             params
         );
 
-        return rows.map((r) => this.mapProblemRow(r));
+        if (rows.length === 0) return [];
+
+        const rng = options.rng ?? Math.random;
+        const excludeRareVocab = Boolean(options.excludeRareVocab);
+
+        interface DueCandidate {
+            row: Record<string, SqlValue>;
+            word: string;
+            scopeRank: number;
+            wordMinDue: number;
+            wordMaxDue: number;
+            vocabTier: 1 | 2 | 3;
+        }
+
+        const byChar = new Map<
+            string,
+            { char: string; cardDue: number; tieRand: number; items: DueCandidate[] }
+        >();
+
+        for (const r of rows) {
+            const ch = String(r.char);
+            let group = byChar.get(ch);
+            if (!group) {
+                group = {
+                    char: ch,
+                    cardDue: Number(r.card_due),
+                    tieRand: rng(),
+                    items: [],
+                };
+                byChar.set(ch, group);
+            }
+            group.items.push({
+                row: r,
+                word: String(r.word),
+                scopeRank: Number(r.scope_rank),
+                wordMinDue: Number(r.word_min_due),
+                wordMaxDue: Number(r.word_max_due),
+                vocabTier: normalizeVocabTier(r.vocab_tier),
+            });
+        }
+
+        const charGroups = Array.from(byChar.values()).sort((a, b) => {
+            if (a.cardDue !== b.cardDue) {
+                return order === "oldest_first"
+                    ? a.cardDue - b.cardDue
+                    : b.cardDue - a.cardDue;
+            }
+            return a.tieRand - b.tieRand;
+        });
+
+        const rankedPerChar: DueCandidate[][] = charGroups.map((group) => {
+            let pool = group.items;
+            if (excludeRareVocab) {
+                const nonRare = pool.filter((item) => item.vocabTier < 3);
+                if (nonRare.length > 0) {
+                    pool = nonRare;
+                }
+            }
+
+            // (scopeRank, wordMinDue, wordMaxDue) の同順位バケット内をティア重み (6:3:1) で並べる
+            const buckets = new Map<string, DueCandidate[]>();
+            for (const item of pool) {
+                const key = `${item.scopeRank}|${item.wordMinDue}|${item.wordMaxDue}`;
+                let list = buckets.get(key);
+                if (!list) {
+                    list = [];
+                    buckets.set(key, list);
+                }
+                list.push(item);
+            }
+
+            const sortedBucketLists = Array.from(buckets.values()).sort((a, b) => {
+                const fa = a[0];
+                const fb = b[0];
+                if (fa.scopeRank !== fb.scopeRank) {
+                    return fa.scopeRank - fb.scopeRank;
+                }
+                if (fa.wordMinDue !== fb.wordMinDue) {
+                    return order === "oldest_first"
+                        ? fa.wordMinDue - fb.wordMinDue
+                        : fb.wordMinDue - fa.wordMinDue;
+                }
+                if (fa.wordMaxDue !== fb.wordMaxDue) {
+                    return order === "oldest_first"
+                        ? fa.wordMaxDue - fb.wordMaxDue
+                        : fb.wordMaxDue - fa.wordMaxDue;
+                }
+                return 0;
+            });
+
+            const ordered: DueCandidate[] = [];
+            for (const bucket of sortedBucketLists) {
+                ordered.push(
+                    ...orderItemsByTierWeight(bucket, (item) => item.vocabTier, {
+                        excludeRareVocab,
+                        rng,
+                    })
+                );
+                if (ordered.length >= 3) break;
+            }
+            return ordered.slice(0, 3);
+        });
+
+        const selectedRows: Record<string, SqlValue>[] = [];
+        const seenWords = new Set<string>();
+        for (let round = 0; round < 3 && selectedRows.length < limit; round++) {
+            for (const list of rankedPerChar) {
+                if (selectedRows.length >= limit) break;
+                const cand = list[round];
+                if (!cand || seenWords.has(cand.word)) continue;
+                seenWords.add(cand.word);
+                selectedRows.push(cand.row);
+            }
+        }
+
+        return selectedRows.map((r) => this.mapProblemRow(r));
     }
 
     getCharStats(char: string): CharStats | null {
@@ -414,19 +522,94 @@ export class SqliteStudyRepository {
         return Number(rows[0].cnt ?? 0);
     }
 
-    findNewProblems(levels: number[], limit = 20): Problem[] {
-        if (levels.length === 0) return [];
+    findNewProblems(
+        levels: number[],
+        limit = 20,
+        options: NewProblemSelectionOptions = {}
+    ): Problem[] {
+        if (levels.length === 0 || limit <= 0) return [];
         const placeholders = levels.map(() => "?").join(", ");
+        const order: NewKanjiOrder = options.order ?? DEFAULT_SETTINGS.newKanjiOrder;
+        const excludeRareOrder = options.excludeRareVocab
+            ? "CASE WHEN vocab_tier = 3 THEN 1 ELSE 0 END ASC,"
+            : "";
+        const excludeRarePartition = options.excludeRareVocab
+            ? "CASE WHEN vocab_tier = 3 THEN 1 ELSE 0 END,"
+            : "";
+        const charLevelOrder =
+            order === "easiest_first" ? "kanken_level DESC," : "";
+
+        const finalSelect =
+            order === "balanced"
+                ? `balanced AS (
+               SELECT
+                 *,
+                 ROW_NUMBER() OVER (
+                   PARTITION BY ${excludeRarePartition} kanken_level
+                   ORDER BY RANDOM()
+                 ) AS level_rn
+               FROM deduped
+               WHERE word_rn = 1
+             )
+             SELECT id, word, reading, sentence_before, sentence_target,
+                    sentence_after, definition, grade, kanken_level, vocab_tier, source
+             FROM balanced
+             ORDER BY ${excludeRareOrder} level_rn ASC, RANDOM()
+             LIMIT ?`
+                : order === "random"
+                  ? `SELECT id, word, reading, sentence_before, sentence_target,
+                    sentence_after, definition, grade, kanken_level, vocab_tier, source
+             FROM deduped
+             WHERE word_rn = 1
+             ORDER BY ${excludeRareOrder} RANDOM()
+             LIMIT ?`
+                  : `SELECT id, word, reading, sentence_before, sentence_target,
+                    sentence_after, definition, grade, kanken_level, vocab_tier, source
+             FROM deduped
+             WHERE word_rn = 1
+             ORDER BY ${excludeRareOrder} kanken_level DESC, vocab_tier ASC, RANDOM()
+             LIMIT ?`;
+
         const rows = this.queryAll(
-            `SELECT p.id, p.word, p.reading, p.sentence_before, p.sentence_target,
-              p.sentence_after, p.definition, p.grade, p.kanken_level, p.source
-       FROM problems p
-       JOIN problem_kanjis pk ON pk.problem_id = p.id
-       LEFT JOIN kanji_cards c ON c.char = pk.char
-       WHERE p.kanken_level IN (${placeholders}) AND c.char IS NULL
-       GROUP BY p.word
-       ORDER BY p.kanken_level DESC, RANDOM()
-       LIMIT ?`,
+            `WITH unlearned_problem AS (
+               SELECT DISTINCT
+                 pk.char AS unlearned_char,
+                 p.id,
+                 p.word,
+                 p.reading,
+                 p.sentence_before,
+                 p.sentence_target,
+                 p.sentence_after,
+                 p.definition,
+                 p.grade,
+                 p.kanken_level,
+                 p.vocab_tier,
+                 p.source
+               FROM problems p
+               JOIN problem_kanjis pk ON pk.problem_id = p.id
+               LEFT JOIN kanji_cards c ON c.char = pk.char
+               WHERE p.kanken_level IN (${placeholders}) AND c.char IS NULL
+             ),
+             per_char AS (
+               SELECT
+                 *,
+                 ROW_NUMBER() OVER (
+                   PARTITION BY unlearned_char
+                   ORDER BY vocab_tier ASC, ${charLevelOrder} CASE WHEN definition <> '' THEN 0 ELSE 1 END ASC, RANDOM()
+                 ) AS char_rn
+               FROM unlearned_problem
+             ),
+             deduped AS (
+               SELECT
+                 *,
+                 ROW_NUMBER() OVER (
+                   PARTITION BY word
+                   ORDER BY vocab_tier ASC, CASE WHEN definition <> '' THEN 0 ELSE 1 END ASC, kanken_level DESC, RANDOM()
+                 ) AS word_rn
+               FROM per_char
+               WHERE char_rn = 1
+             )${order === "balanced" ? "," : ""}
+             ${finalSelect}`,
             [...levels, limit]
         );
 
@@ -435,10 +618,10 @@ export class SqliteStudyRepository {
 
     getAllProblems(limit = 50): Problem[] {
         const rows = this.queryAll(
-            `SELECT id, word, reading, sentence_before, sentence_target, sentence_after, definition, grade, kanken_level, source 
+            `SELECT id, word, reading, sentence_before, sentence_target, sentence_after, definition, grade, kanken_level, vocab_tier, source 
             FROM problems
             GROUP BY word
-            ORDER BY grade ASC, RANDOM()
+            ORDER BY grade ASC, vocab_tier ASC, RANDOM()
             LIMIT ?`,
             [limit]
         );
@@ -466,10 +649,11 @@ export class SqliteStudyRepository {
             for (const p of problems) {
                 const kankenLevel =
                     p.kankenLevel ?? gradeToDefaultKankenLevel(p.grade);
+                const vocabTier = normalizeVocabTier(p.vocabTier);
                 this.db.run(
                     `INSERT INTO problems (
-             id, word, reading, sentence_before, sentence_target, sentence_after, definition, grade, kanken_level, source
-           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             id, word, reading, sentence_before, sentence_target, sentence_after, definition, grade, kanken_level, vocab_tier, source
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
            ON CONFLICT(id) DO UPDATE SET
              word = excluded.word,
              reading = excluded.reading,
@@ -479,6 +663,7 @@ export class SqliteStudyRepository {
              definition = excluded.definition,
              grade = excluded.grade,
              kanken_level = excluded.kanken_level,
+             vocab_tier = excluded.vocab_tier,
              source = excluded.source`,
                     [
                         p.id,
@@ -490,6 +675,7 @@ export class SqliteStudyRepository {
                         p.definition ?? "",
                         p.grade,
                         kankenLevel,
+                        vocabTier,
                         p.source,
                     ]
                 );
@@ -566,12 +752,22 @@ export class SqliteStudyRepository {
                     parsed.backlogOrder === "oldest_first"
                         ? (parsed.backlogOrder as BacklogOrder)
                         : DEFAULT_SETTINGS.backlogOrder,
+                newKanjiOrder:
+                    parsed.newKanjiOrder === "balanced" ||
+                    parsed.newKanjiOrder === "random" ||
+                    parsed.newKanjiOrder === "easiest_first"
+                        ? (parsed.newKanjiOrder as NewKanjiOrder)
+                        : DEFAULT_SETTINGS.newKanjiOrder,
                 maxReviewIntervalDays:
                     parsed.maxReviewIntervalDays === 90 ||
                     parsed.maxReviewIntervalDays === 180 ||
                     parsed.maxReviewIntervalDays === 365
                         ? (parsed.maxReviewIntervalDays as MaxReviewIntervalDays)
                         : DEFAULT_SETTINGS.maxReviewIntervalDays,
+                excludeRareVocab:
+                    typeof parsed.excludeRareVocab === "boolean"
+                        ? parsed.excludeRareVocab
+                        : DEFAULT_SETTINGS.excludeRareVocab,
             };
         } catch {
             return { ...DEFAULT_SETTINGS };
@@ -643,20 +839,47 @@ export class SqliteStudyRepository {
         }));
     }
 
-    getRandomProblems(levels: number[], limit = 10): Problem[] {
-        if (levels.length === 0) return this.getAllProblems(limit);
-        const placeholders = levels.map(() => "?").join(", ");
+    getRandomProblems(
+        levels: number[],
+        limit = 10,
+        options: VocabSelectionOptions = {}
+    ): Problem[] {
+        if (limit <= 0) return [];
+        const hasLevels = levels.length > 0;
+        const placeholders = hasLevels ? levels.map(() => "?").join(", ") : "";
         const rows = this.queryAll(
-            `SELECT id, word, reading, sentence_before, sentence_target,
-                    sentence_after, definition, grade, kanken_level, source
-             FROM problems
-             WHERE kanken_level IN (${placeholders})
-             GROUP BY word
-             ORDER BY RANDOM()
-             LIMIT ?`,
-            [...levels, limit]
+            `WITH picked_word AS (
+               SELECT
+                 id, word, reading, sentence_before, sentence_target,
+                 sentence_after, definition, grade, kanken_level, vocab_tier, source,
+                 ROW_NUMBER() OVER (PARTITION BY word ORDER BY RANDOM()) AS word_rn
+               FROM problems
+               ${hasLevels ? `WHERE kanken_level IN (${placeholders})` : ""}
+             )
+             SELECT id, word, reading, sentence_before, sentence_target,
+                    sentence_after, definition, grade, kanken_level, vocab_tier, source
+             FROM picked_word
+             WHERE word_rn = 1`,
+            hasLevels ? levels : []
         );
-        return rows.map((r) => this.mapProblemRow(r));
+        if (rows.length === 0) return [];
+
+        let pool = rows;
+        if (options.excludeRareVocab) {
+            const nonRare = pool.filter(
+                (r) => normalizeVocabTier(r.vocab_tier) < 3
+            );
+            if (nonRare.length > 0) {
+                pool = nonRare;
+            }
+        }
+
+        const ordered = orderItemsByTierWeight(
+            pool,
+            (r) => normalizeVocabTier(r.vocab_tier),
+            options
+        );
+        return ordered.slice(0, limit).map((r) => this.mapProblemRow(r));
     }
 
     listStampLogs(sinceMs: number): StampLogEntry[] {
@@ -816,13 +1039,16 @@ export class SqliteStudyRepository {
         return Number(rows[0]?.cnt ?? 0);
     }
 
-    findWeakProblems(limit = 10, levels?: number[]): Problem[] {
+    findWeakProblems(
+        limit = 10,
+        levels?: number[],
+        options: VocabSelectionOptions = {}
+    ): Problem[] {
+        if (limit <= 0) return [];
         if (levels !== undefined && levels.length === 0) return [];
         const hasLevels = levels !== undefined;
         const placeholders = hasLevels ? levels.map(() => "?").join(", ") : "";
-        const params: SqlValue[] = hasLevels
-            ? [...levels, ...levels, limit]
-            : [limit];
+        const params: SqlValue[] = hasLevels ? [...levels, ...levels] : [];
         const rows = this.queryAll(
             `WITH weak_cards AS (
                SELECT c.char, c.lapses AS card_lapses
@@ -844,6 +1070,7 @@ export class SqliteStudyRepository {
                  p.definition,
                  p.grade,
                  p.kanken_level,
+                 p.vocab_tier,
                  p.source,
                  ${hasLevels ? `CASE WHEN p.kanken_level IN (${placeholders}) THEN 0 ELSE 1 END` : "0"} AS scope_rank
                FROM weak_cards wc
@@ -858,51 +1085,129 @@ export class SqliteStudyRepository {
                    ORDER BY scope_rank ASC, RANDOM()
                  ) AS sentence_rn
                FROM char_problem
-             ),
-             per_char AS (
-               SELECT
-                 *,
-                 ROW_NUMBER() OVER (
-                   PARTITION BY char
-                   ORDER BY scope_rank ASC, RANDOM()
-                 ) AS char_rn
-               FROM char_word
-               WHERE sentence_rn = 1
-             ),
-             deduped AS (
-               SELECT
-                 *,
-                 ROW_NUMBER() OVER (
-                   PARTITION BY word
-                   ORDER BY char_rn ASC, card_lapses DESC
-                 ) AS dedup_rn
-               FROM per_char
-               WHERE char_rn <= 3
              )
-             SELECT id, word, reading, sentence_before, sentence_target,
-                    sentence_after, definition, grade, kanken_level, source
-             FROM deduped
-             WHERE dedup_rn = 1
-             ORDER BY char_rn ASC, card_lapses DESC, RANDOM()
-             LIMIT ?`,
+             SELECT char, card_lapses, scope_rank,
+                    id, word, reading, sentence_before, sentence_target,
+                    sentence_after, definition, grade, kanken_level, vocab_tier, source
+             FROM char_word
+             WHERE sentence_rn = 1`,
             params
         );
-        return rows.map((r) => this.mapProblemRow(r));
+        if (rows.length === 0) return [];
+
+        const rng = options.rng ?? Math.random;
+        const excludeRareVocab = Boolean(options.excludeRareVocab);
+
+        interface WeakCandidate {
+            row: Record<string, SqlValue>;
+            word: string;
+            scopeRank: number;
+            vocabTier: 1 | 2 | 3;
+        }
+
+        const byChar = new Map<
+            string,
+            { char: string; cardLapses: number; tieRand: number; items: WeakCandidate[] }
+        >();
+
+        for (const r of rows) {
+            const ch = String(r.char);
+            let group = byChar.get(ch);
+            if (!group) {
+                group = {
+                    char: ch,
+                    cardLapses: Number(r.card_lapses),
+                    tieRand: rng(),
+                    items: [],
+                };
+                byChar.set(ch, group);
+            }
+            group.items.push({
+                row: r,
+                word: String(r.word),
+                scopeRank: Number(r.scope_rank),
+                vocabTier: normalizeVocabTier(r.vocab_tier),
+            });
+        }
+
+        const charGroups = Array.from(byChar.values()).sort((a, b) => {
+            if (a.cardLapses !== b.cardLapses) {
+                return b.cardLapses - a.cardLapses;
+            }
+            return a.tieRand - b.tieRand;
+        });
+
+        const rankedPerChar: WeakCandidate[][] = charGroups.map((group) => {
+            let pool = group.items;
+            if (excludeRareVocab) {
+                const nonRare = pool.filter((item) => item.vocabTier < 3);
+                if (nonRare.length > 0) {
+                    pool = nonRare;
+                }
+            }
+            const inScope = pool.filter((item) => item.scopeRank === 0);
+            const fallbackScope = pool.filter((item) => item.scopeRank !== 0);
+            return [
+                ...orderItemsByTierPriority(inScope, (item) => item.vocabTier, rng),
+                ...orderItemsByTierPriority(fallbackScope, (item) => item.vocabTier, rng),
+            ].slice(0, 3);
+        });
+
+        const selectedRows: Record<string, SqlValue>[] = [];
+        const seenWords = new Set<string>();
+        for (let round = 0; round < 3 && selectedRows.length < limit; round++) {
+            for (const list of rankedPerChar) {
+                if (selectedRows.length >= limit) break;
+                const cand = list[round];
+                if (!cand || seenWords.has(cand.word)) continue;
+                seenWords.add(cand.word);
+                selectedRows.push(cand.row);
+            }
+        }
+
+        return selectedRows.map((r) => this.mapProblemRow(r));
     }
 
-    findProblemsByChar(char: string, limit = 5): Problem[] {
+    findProblemsByChar(
+        char: string,
+        limit = 5,
+        options: VocabSelectionOptions = {}
+    ): Problem[] {
+        if (limit <= 0) return [];
         const rows = this.queryAll(
-            `SELECT p.id, p.word, p.reading, p.sentence_before, p.sentence_target,
-                    p.sentence_after, p.definition, p.grade, p.kanken_level, p.source
-             FROM problem_kanjis pk
-             JOIN problems p ON p.id = pk.problem_id
-             WHERE pk.char = ?
-             GROUP BY p.word
-             ORDER BY RANDOM()
-             LIMIT ?`,
-            [char, limit]
+            `WITH picked_word AS (
+               SELECT
+                 p.id, p.word, p.reading, p.sentence_before, p.sentence_target,
+                 p.sentence_after, p.definition, p.grade, p.kanken_level, p.vocab_tier, p.source,
+                 ROW_NUMBER() OVER (PARTITION BY p.word ORDER BY RANDOM()) AS word_rn
+               FROM problem_kanjis pk
+               JOIN problems p ON p.id = pk.problem_id
+               WHERE pk.char = ?
+             )
+             SELECT id, word, reading, sentence_before, sentence_target,
+                    sentence_after, definition, grade, kanken_level, vocab_tier, source
+             FROM picked_word
+             WHERE word_rn = 1`,
+            [char]
         );
-        return rows.map((r) => this.mapProblemRow(r));
+        if (rows.length === 0) return [];
+
+        let pool = rows;
+        if (options.excludeRareVocab) {
+            const nonRare = pool.filter(
+                (r) => normalizeVocabTier(r.vocab_tier) < 3
+            );
+            if (nonRare.length > 0) {
+                pool = nonRare;
+            }
+        }
+
+        const ordered = orderItemsByTierWeight(
+            pool,
+            (r) => normalizeVocabTier(r.vocab_tier),
+            options
+        );
+        return ordered.slice(0, limit).map((r) => this.mapProblemRow(r));
     }
 
     private splitCsv(raw: SqlValue): string[] {

@@ -14,6 +14,7 @@ import type {
   GradeProgress,
   JudgeStrictness,
   MaxReviewIntervalDays,
+  NewKanjiOrder,
   ReviewPace,
 } from "../core/types";
 import { exportBackupJson, parseBackupJson } from "../platform/backup";
@@ -36,6 +37,12 @@ const REVIEW_PACE_OPTIONS: Array<{ value: ReviewPace; label: string }> = [
 const BACKLOG_ORDER_OPTIONS: Array<{ value: BacklogOrder; label: string }> = [
   { value: "easiest_first", label: "思い出しやすい順" },
   { value: "oldest_first", label: "期限が古い順" },
+];
+
+const NEW_KANJI_ORDER_OPTIONS: Array<{ value: NewKanjiOrder; label: string }> = [
+  { value: "balanced", label: "段階均等" },
+  { value: "random", label: "ランダム" },
+  { value: "easiest_first", label: "易しい順" },
 ];
 
 const MAX_INTERVAL_OPTIONS: Array<{ value: MaxReviewIntervalDays; label: string }> = [
@@ -223,6 +230,28 @@ export function SettingsPage({
                 );
               })}
             </div>
+
+            <div className={`${styles.settingList} ${styles.settingListDivided}`}>
+              <div className={styles.settingRow}>
+                <div className={styles.settingText}>
+                  <div className={styles.settingLabel}>新出漢字の出題順</div>
+                  <div className={styles.settingDesc}>
+                    複数段階を選んだときの出題順です。「段階均等」は各段階からバランスよく混ぜ、「ランダム」は範囲全体から抽選、「易しい順」は低学年から1段階ずつ進めます。
+                  </div>
+                </div>
+                <SegmentedControl
+                  ariaLabel="新出漢字の出題順"
+                  value={settings.newKanjiOrder}
+                  onChange={(newKanjiOrder) => {
+                    void onUpdateSettings({
+                      ...settings,
+                      newKanjiOrder,
+                    });
+                  }}
+                  options={NEW_KANJI_ORDER_OPTIONS}
+                />
+              </div>
+            </div>
           </section>
 
           {/* Card 2: 復習スケジュール */}
@@ -387,6 +416,34 @@ export function SettingsPage({
                     label: `${goal}字`,
                   }))}
                 />
+              </div>
+
+              <div className={styles.settingRow}>
+                <div className={styles.settingText}>
+                  <div className={styles.settingLabel}>
+                    めずらしい熟語・固有名詞を控える
+                  </div>
+                  <div className={styles.settingDesc}>
+                    文語・専門語・地名などの癖のある熟語を出題対象から外し、日常語・一般語を中心に出題します（他に熟語がない漢字のみ例外）。
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={settings.excludeRareVocab}
+                  aria-label="めずらしい熟語・固有名詞を控える"
+                  className={`${styles.toggleSwitch} ${
+                    settings.excludeRareVocab ? styles.toggleSwitchOn : ""
+                  }`}
+                  onClick={() => {
+                    void onUpdateSettings({
+                      ...settings,
+                      excludeRareVocab: !settings.excludeRareVocab,
+                    });
+                  }}
+                >
+                  <span className={styles.toggleThumb} />
+                </button>
               </div>
 
               <div className={styles.settingRow}>

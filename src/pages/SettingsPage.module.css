@@ -77,12 +77,6 @@
   gap: 10px;
 }
 
-@media (max-width: 960px) {
-  .gradeGrid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
 .gradeCard {
   text-align: left;
   padding: 12px 14px;
@@ -219,6 +213,11 @@
 .settingList {
   display: flex;
   flex-direction: column;
+}
+
+.settingListDivided {
+  border-top: 1px solid var(--color-border);
+  padding-top: 12px;
 }
 
 .settingRow {
@@ -418,11 +417,17 @@
   color: var(--color-text-secondary);
 }
 
-@media (max-width: 860px) {
+@media (max-width: 860px), (orientation: portrait) and (max-width: 1100px) {
   .shell {
     flex-direction: column;
   }
 
+  .stage {
+    padding: 20px 24px 28px;
+  }
+}
+
+@media (max-width: 680px) {
   .gradeGrid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }

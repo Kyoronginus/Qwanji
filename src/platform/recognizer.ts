@@ -19,7 +19,8 @@ interface DigitalInkNativePlugin {
 const DigitalInk = registerPlugin<DigitalInkNativePlugin>("DigitalInk");
 
 export function isMlKitAvailable(): boolean {
-  return Capacitor.isNativePlatform() && Capacitor.getPlatform() === "android";
+  const platform = Capacitor.getPlatform();
+  return Capacitor.isNativePlatform() && (platform === "android" || platform === "ios");
 }
 
 export async function ensureJapaneseModel(): Promise<void> {
@@ -33,7 +34,7 @@ export async function recognizeWithMlKit(
   height: number
 ): Promise<RecognizeCandidate[]> {
   if (!isMlKitAvailable()) {
-    throw new Error("ML Kit Digital Ink is only available on Android native builds.");
+    throw new Error("ML Kit Digital Ink is only available on Android/iOS native builds.");
   }
   const res = await DigitalInk.recognize({
     strokes,

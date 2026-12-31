@@ -20,6 +20,7 @@ CREATE TABLE IF NOT EXISTS problems(
   definition      TEXT NOT NULL DEFAULT '',
   grade           INTEGER NOT NULL,
   kanken_level    INTEGER NOT NULL DEFAULT 20,
+  vocab_tier      INTEGER NOT NULL DEFAULT 1,
   source          TEXT NOT NULL DEFAULT 'tatoeba'
 );
 

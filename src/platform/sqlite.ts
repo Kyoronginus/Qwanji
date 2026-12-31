@@ -178,11 +178,19 @@ function runMigrations(db: Database): void {
       `ALTER TABLE problems ADD COLUMN kanken_level INTEGER NOT NULL DEFAULT 20`
     );
   }
+  if (!problemCols.includes("vocab_tier")) {
+    db.run(
+      `ALTER TABLE problems ADD COLUMN vocab_tier INTEGER NOT NULL DEFAULT 1`
+    );
+  }
 
   db.run(
     `CREATE INDEX IF NOT EXISTS idx_kanji_kanken_level ON kanji(kanken_level)`
   );
   db.run(
     `CREATE INDEX IF NOT EXISTS idx_problems_kanken_level ON problems(kanken_level)`
+  );
+  db.run(
+    `CREATE INDEX IF NOT EXISTS idx_problems_vocab_tier ON problems(vocab_tier)`
   );
 }

@@ -193,7 +193,9 @@ describe("SqliteStudyRepository", () => {
       reviewPace: "relaxed",
       fastTrackKnown: false,
       backlogOrder: "oldest_first",
+      newKanjiOrder: "easiest_first",
       maxReviewIntervalDays: 365,
+      excludeRareVocab: true,
     });
     expect(repo.loadSettings()).toEqual({
       targetGrades: [70, 60],
@@ -205,7 +207,9 @@ describe("SqliteStudyRepository", () => {
       reviewPace: "relaxed",
       fastTrackKnown: false,
       backlogOrder: "oldest_first",
+      newKanjiOrder: "easiest_first",
       maxReviewIntervalDays: 365,
+      excludeRareVocab: true,
     });
 
     const now = 1_700_000_000_000;
@@ -1245,5 +1249,240 @@ describe("SqliteStudyRepository", () => {
       });
       expect(plan.reviewCount).toBe(expectedReview);
     }
+  });
+
+  it("vocab_tier: 初回(新出)と苦手は Tier 1 優先、2周目以降(復習・力だめし)は 6:3:1 重み付け、excludeRareVocab で Tier 3 を抑止＋フォールバックする", async () => {
+    const db = await openMemoryDatabase();
+    const repo = new SqliteStudyRepository(db);
+
+    repo.bulkLoadMaster(
+      [
+        { char: "林", grade: 1, kankenLevel: 100, strokeCount: 8, onYomi: ["リン"], kunYomi: ["はやし"] },
+        { char: "朕", grade: 8, kankenLevel: 20, strokeCount: 10, onYomi: ["チン"], kunYomi: [] },
+      ],
+      [
+        {
+          id: "p_t1",
+          word: "山林",
+          reading: "さんりん",
+          targetKanjis: ["林"],
+          sentenceBefore: "",
+          sentenceTarget: "山林",
+          sentenceAfter: "",
+          grade: 1,
+          kankenLevel: 100,
+          vocabTier: 1,
+          source: "custom",
+        },
+        {
+          id: "p_t2",
+          word: "密林",
+          reading: "みつりん",
+          targetKanjis: ["林"],
+          sentenceBefore: "",
+          sentenceTarget: "密林",
+          sentenceAfter: "",
+          grade: 1,
+          kankenLevel: 100,
+          vocabTier: 2,
+          source: "custom",
+        },
+        {
+          id: "p_t3",
+          word: "林立",
+          reading: "りんりつ",
+          targetKanjis: ["林"],
+          sentenceBefore: "",
+          sentenceTarget: "林立",
+          sentenceAfter: "",
+          grade: 1,
+          kankenLevel: 100,
+          vocabTier: 3,
+          source: "custom",
+        },
+        {
+          id: "p_rare_only",
+          word: "朕兆",
+          reading: "ちんちょう",
+          targetKanjis: ["朕"],
+          sentenceBefore: "",
+          sentenceTarget: "朕兆",
+          sentenceAfter: "",
+          grade: 8,
+          kankenLevel: 20,
+          vocabTier: 3,
+          source: "custom",
+        },
+      ],
+      "joyo-v5"
+    );
+
+    // 1) 初回（findNewProblems）: 林は必ず Tier 1 の「山林」が選ばれ、Tier 3 のみの「朕」もフォールバックで落ちない
+    for (let i = 0; i < 8; i++) {
+      const newL100 = repo.findNewProblems([100], 10);
+      expect(newL100).toHaveLength(1);
+      expect(newL100[0].word).toBe("山林");
+      expect(newL100[0].vocabTier).toBe(1);
+
+      const newRare = repo.findNewProblems([20], 10, { excludeRareVocab: true });
+      expect(newRare.map((p) => p.word)).toEqual(["朕兆"]);
+    }
+
+    const now = 1_700_000_000_000;
+    for (const [char, problemId] of [
+      ["林", "p_t1"],
+      ["朕", "p_rare_only"],
+    ] as const) {
+      repo.saveReview(
+        {
+          char,
+          due: now - 1000,
+          stability: 1,
+          difficulty: 5,
+          elapsedDays: 0,
+          scheduledDays: 1,
+          learningStep: 0,
+          reps: 2,
+          lapses: 1,
+          state: 3,
+          lastReview: now - 5000,
+          updatedAt: now,
+        },
+        {
+          id: crypto.randomUUID(),
+          char,
+          problemId,
+          reviewedAt: now - 5000,
+          score: 30,
+          passed: false,
+          overridden: false,
+          rating: 1,
+        }
+      );
+    }
+
+    // 2) よく間違える字（findWeakProblems）: 常に Tier 1 優先
+    for (let i = 0; i < 10; i++) {
+      const weak = repo.findWeakProblems(1, [100]);
+      expect(weak[0].word).toBe("山林");
+    }
+
+    // 3) 2周目以降（findDueProblems）: 6:3:1 の重み付けで抽出され、excludeRareVocab=true なら Tier 3 は出ない（Tier 3 のみの字はフォールバック）
+    let seed = 777;
+    const rng = () => {
+      seed = (Math.imul(1664525, seed) + 1013904223) >>> 0;
+      return seed / 0x100000000;
+    };
+    const tierCounts: Record<number, number> = { 1: 0, 2: 0, 3: 0 };
+    for (let i = 0; i < 600; i++) {
+      const picked = repo.findDueProblems(now, 1, "easiest_first", [100], { rng })[0];
+      tierCounts[picked.vocabTier ?? 1]++;
+    }
+    expect(tierCounts[1]).toBeGreaterThan(tierCounts[2]);
+    expect(tierCounts[2]).toBeGreaterThan(tierCounts[3]);
+    expect(tierCounts[3]).toBeGreaterThan(20);
+
+    for (let i = 0; i < 50; i++) {
+      const noRareDue = repo.findDueProblems(now, 10, "easiest_first", [100], {
+        excludeRareVocab: true,
+        rng,
+      });
+      expect(noRareDue.every((p) => p.vocabTier !== 3)).toBe(true);
+
+      const noRareRandom = repo.getRandomProblems([100], 10, {
+        excludeRareVocab: true,
+        rng,
+      });
+      expect(noRareRandom.every((p) => p.vocabTier !== 3)).toBe(true);
+    }
+
+    // Tier 3 のみ持つ「朕」は excludeRareVocab=true でもフォールバックで出題される
+    const fallbackDue = repo.findDueProblems(now, 10, "easiest_first", [20], {
+      excludeRareVocab: true,
+    });
+    expect(fallbackDue.map((p) => p.word)).toEqual(["朕兆"]);
+  });
+
+  it("findNewProblems: newKanjiOrder (balanced / random / easiest_first) が複数段階で正しく動作する", async () => {
+    const db = await openMemoryDatabase();
+    const repo = new SqliteStudyRepository(db);
+
+    repo.bulkLoadMaster(
+      [
+        // 小1 (100) x 3
+        { char: "山", grade: 1, kankenLevel: 100, strokeCount: 3, onYomi: ["サン"], kunYomi: ["やま"] },
+        { char: "川", grade: 1, kankenLevel: 100, strokeCount: 3, onYomi: ["セン"], kunYomi: ["かわ"] },
+        { char: "木", grade: 1, kankenLevel: 100, strokeCount: 4, onYomi: ["モク"], kunYomi: ["き"] },
+        // 小2 (90) x 3
+        { char: "海", grade: 2, kankenLevel: 90, strokeCount: 9, onYomi: ["カイ"], kunYomi: ["うみ"] },
+        { char: "風", grade: 2, kankenLevel: 90, strokeCount: 9, onYomi: ["フウ"], kunYomi: ["かぜ"] },
+        { char: "雲", grade: 2, kankenLevel: 90, strokeCount: 12, onYomi: ["ウン"], kunYomi: ["くも"] },
+        // 中学基礎 (40) x 3（うち1字は Tier 3 のみ）
+        { char: "握", grade: 8, kankenLevel: 40, strokeCount: 12, onYomi: ["アク"], kunYomi: ["にぎ.る"] },
+        { char: "咲", grade: 8, kankenLevel: 40, strokeCount: 9, onYomi: [], kunYomi: ["さ.く"] },
+        { char: "朕", grade: 8, kankenLevel: 40, strokeCount: 10, onYomi: ["チン"], kunYomi: [] },
+      ],
+      [
+        { id: "p_100_1", word: "山道", reading: "やまみち", targetKanjis: ["山"], sentenceBefore: "", sentenceTarget: "山道", sentenceAfter: "", grade: 1, kankenLevel: 100, vocabTier: 1, source: "custom" },
+        { id: "p_100_2", word: "川岸", reading: "かわぎし", targetKanjis: ["川"], sentenceBefore: "", sentenceTarget: "川岸", sentenceAfter: "", grade: 1, kankenLevel: 100, vocabTier: 1, source: "custom" },
+        { id: "p_100_3", word: "木陰", reading: "こかげ", targetKanjis: ["木"], sentenceBefore: "", sentenceTarget: "木陰", sentenceAfter: "", grade: 1, kankenLevel: 100, vocabTier: 1, source: "custom" },
+        { id: "p_90_1", word: "海岸", reading: "かいがん", targetKanjis: ["海"], sentenceBefore: "", sentenceTarget: "海岸", sentenceAfter: "", grade: 2, kankenLevel: 90, vocabTier: 1, source: "custom" },
+        { id: "p_90_2", word: "風景", reading: "ふうけい", targetKanjis: ["風"], sentenceBefore: "", sentenceTarget: "風景", sentenceAfter: "", grade: 2, kankenLevel: 90, vocabTier: 1, source: "custom" },
+        { id: "p_90_3", word: "雲海", reading: "うんかい", targetKanjis: ["雲"], sentenceBefore: "", sentenceTarget: "雲海", sentenceAfter: "", grade: 2, kankenLevel: 90, vocabTier: 2, source: "custom" },
+        { id: "p_40_1", word: "握手", reading: "あくしゅ", targetKanjis: ["握"], sentenceBefore: "", sentenceTarget: "握手", sentenceAfter: "", grade: 8, kankenLevel: 40, vocabTier: 1, source: "custom" },
+        { id: "p_40_2", word: "開花", reading: "かいか", targetKanjis: ["咲"], sentenceBefore: "", sentenceTarget: "開花", sentenceAfter: "", grade: 8, kankenLevel: 40, vocabTier: 2, source: "custom" },
+        { id: "p_40_3", word: "朕兆", reading: "ちんちょう", targetKanjis: ["朕"], sentenceBefore: "", sentenceTarget: "朕兆", sentenceAfter: "", grade: 8, kankenLevel: 40, vocabTier: 3, source: "custom" },
+      ],
+      "joyo-v5"
+    );
+
+    const levels = [100, 90, 40];
+
+    // 1) easiest_first: 小1(100)の3問が必ず先頭に来る
+    for (let i = 0; i < 5; i++) {
+      const easiest3 = repo.findNewProblems(levels, 3, { order: "easiest_first" });
+      expect(easiest3.map((p) => p.kankenLevel)).toEqual([100, 100, 100]);
+    }
+
+    // 2) balanced (デフォルト): 先頭3問で3段階すべてから1問ずつ選ばれる
+    for (let i = 0; i < 10; i++) {
+      const balanced3 = repo.findNewProblems(levels, 3, { order: "balanced" });
+      expect(new Set(balanced3.map((p) => p.kankenLevel))).toEqual(new Set([100, 90, 40]));
+
+      const balanced6 = repo.findNewProblems(levels, 6, { order: "balanced" });
+      const counts = new Map<number, number>();
+      for (const p of balanced6) {
+        const lv = p.kankenLevel ?? 0;
+        counts.set(lv, (counts.get(lv) ?? 0) + 1);
+      }
+      expect(counts.get(100)).toBe(2);
+      expect(counts.get(90)).toBe(2);
+      expect(counts.get(40)).toBe(2);
+    }
+
+    // 3) balanced + excludeRareVocab: 非Tier3を8問出し切った最後(9問目)に Tier3 のみの「朕兆」が来る
+    for (let i = 0; i < 5; i++) {
+      const balancedNoRare = repo.findNewProblems(levels, 9, {
+        order: "balanced",
+        excludeRareVocab: true,
+      });
+      expect(balancedNoRare).toHaveLength(9);
+      expect(balancedNoRare.slice(0, 8).every((p) => p.vocabTier !== 3)).toBe(true);
+      expect(balancedNoRare[8].word).toBe("朕兆");
+    }
+
+    // 4) random: 1段階(100)に固定されず複数段階から選ばれ、excludeRareVocab=true も効く
+    const seenLevelsInFirst3 = new Set<number>();
+    for (let i = 0; i < 15; i++) {
+      const rand3 = repo.findNewProblems(levels, 3, {
+        order: "random",
+        excludeRareVocab: true,
+      });
+      expect(rand3.every((p) => p.vocabTier !== 3)).toBe(true);
+      for (const p of rand3) {
+        seenLevelsInFirst3.add(p.kankenLevel ?? 0);
+      }
+    }
+    expect(seenLevelsInFirst3).toEqual(new Set([100, 90, 40]));
   });
 });

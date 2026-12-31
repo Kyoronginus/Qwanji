@@ -59,7 +59,7 @@ interface ActiveSession {
   selectedGrades?: number[];
 }
 
-const MASTER_VERSION = "joyo-v4";
+const MASTER_VERSION = "joyo-v5";
 const STAMP_LOOKBACK_DAYS = 90;
 const LAST_FLY_DATE_KEY = "qwanji_last_fly_date";
 
@@ -211,14 +211,24 @@ export default function App() {
     if (!core || !settings) return null;
     const maxCount = 20;
     const poolSize = Math.max(maxCount * 4, 40);
+    const vocabOpts = { excludeRareVocab: settings.excludeRareVocab };
+    const newProblemOpts = {
+      excludeRareVocab: settings.excludeRareVocab,
+      order: settings.newKanjiOrder,
+    };
     return planDailyDrill({
       dueProblems: core.repo.findDueProblems(
         snapshotAt,
         poolSize,
         settings.backlogOrder,
-        settings.targetGrades
+        settings.targetGrades,
+        vocabOpts
       ),
-      newProblems: core.repo.findNewProblems(settings.targetGrades, poolSize),
+      newProblems: core.repo.findNewProblems(
+        settings.targetGrades,
+        poolSize,
+        newProblemOpts
+      ),
       targetCount: maxCount,
     });
   }, [core, settings, snapshotAt]);
@@ -250,6 +260,12 @@ export default function App() {
 
   const activeTargetLevels = settings.targetGrades;
 
+  const vocabOpts = { excludeRareVocab: settings.excludeRareVocab };
+  const newProblemOpts = {
+    excludeRareVocab: settings.excludeRareVocab,
+    order: settings.newKanjiOrder,
+  };
+
   const getDailyPlan = (targetCount: number, now: number) => {
     const poolSize = Math.max(targetCount * 4, 40);
     return planDailyDrill({
@@ -257,9 +273,14 @@ export default function App() {
         now,
         poolSize,
         settings.backlogOrder,
-        activeTargetLevels
+        activeTargetLevels,
+        vocabOpts
       ),
-      newProblems: core.repo.findNewProblems(activeTargetLevels, poolSize),
+      newProblems: core.repo.findNewProblems(
+        activeTargetLevels,
+        poolSize,
+        newProblemOpts
+      ),
       targetCount,
     });
   };
@@ -294,7 +315,8 @@ export default function App() {
           now,
           Math.max(requestedCount * 4, 40),
           settings.backlogOrder,
-          activeTargetLevels
+          activeTargetLevels,
+          vocabOpts
         ),
         requestedCount
       );
@@ -304,7 +326,8 @@ export default function App() {
       problems = selectDistinctKanjiProblems(
         core.repo.findWeakProblems(
           Math.max(requestedCount * 4, 40),
-          activeTargetLevels
+          activeTargetLevels,
+          vocabOpts
         ),
         requestedCount
       );
@@ -315,7 +338,8 @@ export default function App() {
       problems = selectDistinctKanjiProblems(
         core.repo.findNewProblems(
           selectedGrades,
-          Math.max(requestedCount * 4, 20)
+          Math.max(requestedCount * 4, 20),
+          newProblemOpts
         ),
         requestedCount
       );
@@ -323,7 +347,11 @@ export default function App() {
     } else if (kind === "char" && options?.char) {
       targetChar = options.char;
       requestedCount = options.count ?? 5;
-      problems = core.repo.findProblemsByChar(options.char, requestedCount);
+      problems = core.repo.findProblemsByChar(
+        options.char,
+        requestedCount,
+        vocabOpts
+      );
       modeLabel = `「${options.char}」の練習`;
     } else {
       selectedGrades = options?.grades ?? activeTargetLevels;
@@ -331,7 +359,8 @@ export default function App() {
       problems = selectDistinctKanjiProblems(
         core.repo.getRandomProblems(
           selectedGrades,
-          Math.max(requestedCount * 4, 40)
+          Math.max(requestedCount * 4, 40),
+          vocabOpts
         ),
         requestedCount
       );

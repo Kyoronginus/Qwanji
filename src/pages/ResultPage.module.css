@@ -382,3 +382,31 @@
 .primaryButton:hover {
   background-color: var(--color-accent-hover);
 }
+
+@media (max-width: 860px), (orientation: portrait) and (max-width: 1100px) {
+  .page {
+    padding: 24px 20px;
+  }
+
+  .card {
+    width: min(760px, 100%);
+    padding: 28px 26px;
+    gap: 22px;
+  }
+
+  .wordsGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+}
+
+@media (max-width: 560px) {
+  .wordsGrid {
+    grid-template-columns: 1fr;
+  }
+
+  .actions {
+    flex-direction: column-reverse;
+    align-items: stretch;
+  }
+}

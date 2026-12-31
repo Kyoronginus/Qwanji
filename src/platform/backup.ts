@@ -31,7 +31,10 @@ export async function exportBackupJson(
   const fileName = `qwanji-backup-${dateStr}.json`;
   const jsonText = JSON.stringify(payload, null, 2);
 
-  if (Capacitor.isNativePlatform() && Capacitor.getPlatform() === "android") {
+  if (
+    Capacitor.isNativePlatform() &&
+    (Capacitor.getPlatform() === "android" || Capacitor.getPlatform() === "ios")
+  ) {
     const res = await BackupShare.shareJsonFile({
       fileName,
       data: jsonText,

@@ -419,3 +419,31 @@
 .dangerNextButton:hover {
   background-color: #c23e27;
 }
+
+.canvasGrid2x2 {
+  display: grid;
+  grid-template-columns: repeat(2, auto);
+  justify-content: center;
+}
+
+@media (max-width: 860px), (orientation: portrait) and (max-width: 1100px) {
+  .topBar {
+    height: 60px;
+    padding: 0 24px;
+  }
+
+  .center {
+    padding: 16px 24px;
+  }
+
+  .stageColumn {
+    gap: 24px;
+  }
+
+  .footerBar {
+    height: auto;
+    min-height: 80px;
+    padding: 14px 24px;
+    flex-wrap: wrap;
+  }
+}

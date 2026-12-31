@@ -21,6 +21,8 @@ export interface KanjiStrokes {
   strokes: Point[][];
 }
 
+export type VocabTier = 1 | 2 | 3;
+
 export interface Problem {
   id: string;
   word: string;
@@ -32,6 +34,7 @@ export interface Problem {
   definition?: string;
   grade: number;
   kankenLevel?: number;
+  vocabTier?: VocabTier;
   source: "tatoeba" | "custom" | "gemini";
 }
 
@@ -98,6 +101,7 @@ export interface TestSessionRecord {
 export type JudgeStrictness = "standard" | "lenient";
 export type ReviewPace = "relaxed" | "balanced" | "strict";
 export type BacklogOrder = "easiest_first" | "oldest_first";
+export type NewKanjiOrder = "balanced" | "random" | "easiest_first";
 export type MaxReviewIntervalDays = 90 | 180 | 365;
 
 export interface AppSettings {
@@ -110,7 +114,9 @@ export interface AppSettings {
   reviewPace: ReviewPace;
   fastTrackKnown: boolean;
   backlogOrder: BacklogOrder;
+  newKanjiOrder: NewKanjiOrder;
   maxReviewIntervalDays: MaxReviewIntervalDays;
+  excludeRareVocab: boolean;
 }
 
 export type DrillLoad = 5 | 10 | 20;
