@@ -8,6 +8,9 @@
   justify-content: center;
   user-select: none;
   -webkit-user-select: none;
+  will-change: opacity;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
 }
 
 .fadingOut {
@@ -26,6 +29,7 @@
 .wordmark {
   width: clamp(164px, 24vw, 232px);
   height: auto;
+  aspect-ratio: 286 / 91;
   display: block;
 }
 

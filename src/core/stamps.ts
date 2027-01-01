@@ -22,6 +22,20 @@ export interface MonthCalendarCell {
   isFuture: boolean;
 }
 
+export interface MonthRef {
+  year: number;
+  month: number; // 0-indexed (0 = Jan .. 11 = Dec)
+}
+
+export interface MonthCalendarData {
+  year: number;
+  month: number; // 0-indexed
+  monthLabel: string;
+  monthStampCount: number;
+  monthCharCount: number;
+  monthGrid: MonthCalendarCell[];
+}
+
 export interface ContinuitySummary {
   streakDays: number;
   todayCount: number;
@@ -33,6 +47,26 @@ export interface ContinuitySummary {
   monthCharCount: number;
   recent10Days: DayStamp[];
   monthGrid: MonthCalendarCell[];
+}
+
+export function getMonthRefFromTimestamp(ms: number): MonthRef {
+  const d = new Date(ms);
+  return { year: d.getFullYear(), month: d.getMonth() };
+}
+
+export function shiftMonth(ref: MonthRef, deltaMonths: number): MonthRef {
+  const d = new Date(ref.year, ref.month + deltaMonths, 1);
+  return { year: d.getFullYear(), month: d.getMonth() };
+}
+
+export function isSameMonth(a: MonthRef, b: MonthRef): boolean {
+  return a.year === b.year && a.month === b.month;
+}
+
+export function getMonthRangeMs(ref: MonthRef): { startMs: number; endMs: number } {
+  const startMs = new Date(ref.year, ref.month, 1).getTime();
+  const endMs = new Date(ref.year, ref.month + 1, 1).getTime();
+  return { startMs, endMs };
 }
 
 export function toLocalDateKey(ms: number): string {
@@ -107,6 +141,60 @@ function buildDayStamp(
 }
 
 /**
+ * 指定された年月の月間スタンプ帳（月曜始まり）を構築する。
+ */
+export function buildMonthCalendar(
+  logs: StampLogEntry[],
+  year: number,
+  month: number,
+  nowMs: number,
+  dailyGoal: number,
+  precomputedBuckets?: Map<string, DayBucket>
+): MonthCalendarData {
+  const today = new Date(nowMs);
+  const todayStart = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+  const todayKey = toLocalDateKey(todayStart.getTime());
+  const buckets = precomputedBuckets ?? groupByLocalDay(logs);
+
+  const firstDay = new Date(year, month, 1);
+  const daysInMonth = new Date(year, month + 1, 0).getDate();
+  const leadingBlanks = (firstDay.getDay() + 6) % 7; // 月=0 .. 日=6
+
+  const monthGrid: MonthCalendarCell[] = [];
+  for (let i = 0; i < leadingBlanks; i++) {
+    monthGrid.push({ dayNumber: null, stamp: null, isFuture: false });
+  }
+
+  let monthStampCount = 0;
+  let monthCharCount = 0;
+  for (let day = 1; day <= daysInMonth; day++) {
+    const d = new Date(year, month, day);
+    const isFuture = d.getTime() > todayStart.getTime();
+    if (isFuture) {
+      monthGrid.push({ dayNumber: day, stamp: null, isFuture: true });
+      continue;
+    }
+    const stamp = buildDayStamp(d, todayKey, buckets, dailyGoal);
+    if (stamp.stamped) monthStampCount++;
+    monthCharCount += stamp.count;
+    monthGrid.push({ dayNumber: day, stamp, isFuture: false });
+  }
+
+  while (monthGrid.length % 7 !== 0) {
+    monthGrid.push({ dayNumber: null, stamp: null, isFuture: false });
+  }
+
+  return {
+    year,
+    month,
+    monthLabel: `${month + 1}月`,
+    monthStampCount,
+    monthCharCount,
+    monthGrid,
+  };
+}
+
+/**
  * 復習ログから「連続日数」「直近10日間の漢字スタンプ帯」「今月の月間スタンプ帳」を一括計算する。
  */
 export function buildContinuitySummary(
@@ -145,35 +233,14 @@ export function buildContinuitySummary(
   }
 
   // 今月の月間スタンプ帳（月曜始まり）
-  const year = todayStart.getFullYear();
-  const month = todayStart.getMonth();
-  const firstDay = new Date(year, month, 1);
-  const daysInMonth = new Date(year, month + 1, 0).getDate();
-  const leadingBlanks = (firstDay.getDay() + 6) % 7; // 月=0 .. 日=6
-
-  const monthGrid: MonthCalendarCell[] = [];
-  for (let i = 0; i < leadingBlanks; i++) {
-    monthGrid.push({ dayNumber: null, stamp: null, isFuture: false });
-  }
-
-  let monthStampCount = 0;
-  let monthCharCount = 0;
-  for (let day = 1; day <= daysInMonth; day++) {
-    const d = new Date(year, month, day);
-    const isFuture = d.getTime() > todayStart.getTime();
-    if (isFuture) {
-      monthGrid.push({ dayNumber: day, stamp: null, isFuture: true });
-      continue;
-    }
-    const stamp = buildDayStamp(d, todayKey, buckets, dailyGoal);
-    if (stamp.stamped) monthStampCount++;
-    monthCharCount += stamp.count;
-    monthGrid.push({ dayNumber: day, stamp, isFuture: false });
-  }
-
-  while (monthGrid.length % 7 !== 0) {
-    monthGrid.push({ dayNumber: null, stamp: null, isFuture: false });
-  }
+  const monthCalendar = buildMonthCalendar(
+    logs,
+    todayStart.getFullYear(),
+    todayStart.getMonth(),
+    nowMs,
+    dailyGoal,
+    buckets
+  );
 
   return {
     streakDays,
@@ -181,10 +248,10 @@ export function buildContinuitySummary(
     dailyGoal,
     todayChar,
     todayStamped,
-    monthLabel: `${month + 1}月`,
-    monthStampCount,
-    monthCharCount,
+    monthLabel: monthCalendar.monthLabel,
+    monthStampCount: monthCalendar.monthStampCount,
+    monthCharCount: monthCalendar.monthCharCount,
     recent10Days,
-    monthGrid,
+    monthGrid: monthCalendar.monthGrid,
   };
 }

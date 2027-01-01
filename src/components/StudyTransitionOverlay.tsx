@@ -12,8 +12,8 @@ interface StudyTransitionOverlayProps {
 }
 
 const TIMING = {
-  fly: { midpointMs: 245, completeMs: 550 },
-  fast: { midpointMs: 160, completeMs: 370 },
+  fly: { midpointMs: 235, completeMs: 550 },
+  fast: { midpointMs: 165, completeMs: 430 },
 } as const;
 
 function FlyingFudemaru() {
@@ -114,9 +114,15 @@ export function StudyTransitionOverlay({
 
   useEffect(() => {
     const cfg = TIMING[variant];
+    let raf1 = 0;
+    let raf2 = 0;
     const tMid = window.setTimeout(() => {
-      setRevealed(true);
       onMidpointRef.current();
+      raf1 = window.requestAnimationFrame(() => {
+        raf2 = window.requestAnimationFrame(() => {
+          setRevealed(true);
+        });
+      });
     }, cfg.midpointMs);
     const tEnd = window.setTimeout(() => {
       onCompleteRef.current();
@@ -125,6 +131,8 @@ export function StudyTransitionOverlay({
     return () => {
       window.clearTimeout(tMid);
       window.clearTimeout(tEnd);
+      if (raf1) window.cancelAnimationFrame(raf1);
+      if (raf2) window.cancelAnimationFrame(raf2);
     };
   }, [variant]);
 

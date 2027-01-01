@@ -18,6 +18,7 @@ import { buildContinuitySummary } from "./core/stamps";
 import type {
   AppSettings,
   DrillLoad,
+  KanjiCatalogItem,
   KanjiMeta,
   KanjiStrokes,
   Problem,
@@ -38,6 +39,7 @@ import {
   flushPendingSave,
   openPersistentDatabase,
   saveDbBytes,
+  scheduleSaveDb,
 } from "./platform/sqlite";
 
 type View = "home" | "study" | "result" | "settings" | "retention" | "kanji" | "stats";
@@ -62,6 +64,9 @@ interface ActiveSession {
 const MASTER_VERSION = "joyo-v5";
 const STAMP_LOOKBACK_DAYS = 90;
 const LAST_FLY_DATE_KEY = "qwanji_last_fly_date";
+const SNAPSHOT_STALE_MS = 60_000;
+const EMPTY_LEVELS: number[] = [];
+const ALL_LEVELS_ARRAY: number[] = [...ALL_LEVELS];
 
 function getLocalDateKey(nowMs: number): string {
   const d = new Date(nowMs);
@@ -107,6 +112,7 @@ export default function App() {
   const [rememberedKanjiLevel, setRememberedKanjiLevel] =
     useState<SelectedLevel | null>(null);
   const [snapshotAt, setSnapshotAt] = useState(() => Date.now());
+  const [dataVersion, setDataVersion] = useState(0);
   const [mlKitReady, setMlKitReady] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [bootMessage, setBootMessage] = useState<string | null>(null);
@@ -118,6 +124,10 @@ export default function App() {
   } | null>(null);
   const pendingCommitRef = useRef<(() => void) | null>(null);
   const transitionSeqRef = useRef(0);
+  const catalogCacheRef = useRef<{
+    version: number;
+    entries: Map<string, KanjiCatalogItem[]>;
+  }>({ version: -1, entries: new Map() });
 
   const handleTransitionMidpoint = useCallback(() => {
     pendingCommitRef.current?.();
@@ -203,12 +213,35 @@ export default function App() {
   }, []);
 
   const loadCatalog = useCallback(
-    (levels: number[]) => (core ? core.repo.listKanjiCatalog(levels) : []),
+    (levels: number[]) => {
+      if (!core) return [];
+      if (catalogCacheRef.current.version !== dataVersion) {
+        catalogCacheRef.current = { version: dataVersion, entries: new Map() };
+      }
+      const cacheKey =
+        levels.length === ALL_LEVELS_ARRAY.length ? "all" : levels.join(",");
+      const cached = catalogCacheRef.current.entries.get(cacheKey);
+      if (cached) return cached;
+      const loaded = core.repo.listKanjiCatalog(levels);
+      catalogCacheRef.current.entries.set(cacheKey, loaded);
+      return loaded;
+    },
+    [core, dataVersion]
+  );
+
+  const loadStampLogs = useCallback(
+    (sinceMs: number) => (core ? core.repo.listStampLogs(sinceMs) : []),
     [core]
   );
 
+  const activeTargetLevels = settings?.targetGrades ?? EMPTY_LEVELS;
+  const backlogOrder = settings?.backlogOrder;
+  const newKanjiOrder = settings?.newKanjiOrder;
+  const excludeRareVocab = settings?.excludeRareVocab;
+  const dailyGoal = settings?.dailyGoal;
+
   const dailyPlanPool = useMemo(() => {
-    if (!core || !settings) return null;
+    if (!core || !settings || view !== "home") return null;
     const maxCount = 20;
     const poolSize = Math.max(maxCount * 4, 40);
     const vocabOpts = { excludeRareVocab: settings.excludeRareVocab };
@@ -221,17 +254,27 @@ export default function App() {
         snapshotAt,
         poolSize,
         settings.backlogOrder,
-        settings.targetGrades,
+        activeTargetLevels,
         vocabOpts
       ),
       newProblems: core.repo.findNewProblems(
-        settings.targetGrades,
+        activeTargetLevels,
         poolSize,
         newProblemOpts
       ),
       targetCount: maxCount,
     });
-  }, [core, settings, snapshotAt]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    core,
+    view,
+    snapshotAt,
+    dataVersion,
+    activeTargetLevels,
+    backlogOrder,
+    newKanjiOrder,
+    excludeRareVocab,
+  ]);
 
   const homeDailyPlan = useMemo(
     () =>
@@ -241,6 +284,66 @@ export default function App() {
     [dailyPlanPool, drillLoad]
   );
 
+  const summary = useMemo(() => {
+    if (!core || !settings) return null;
+    return core.repo.getDashboardSummary(snapshotAt, activeTargetLevels);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [core, snapshotAt, activeTargetLevels, dataVersion]);
+
+  const stampLogs = useMemo(() => {
+    if (!core) return [];
+    return core.repo.listStampLogs(snapshotAt - STAMP_LOOKBACK_DAYS * 86_400_000);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [core, snapshotAt, dataVersion]);
+
+  const continuity = useMemo(() => {
+    if (dailyGoal === undefined) return null;
+    return buildContinuitySummary(stampLogs, snapshotAt, dailyGoal);
+  }, [stampLogs, snapshotAt, dailyGoal]);
+
+  const allGradeProgress = useMemo(() => {
+    if (!core) return [];
+    return core.repo.getGradeProgress(ALL_LEVELS_ARRAY);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [core, dataVersion]);
+
+  const retentionRows = useMemo(() => {
+    if (!core || view !== "retention") return [];
+    return core.repo.listRetentionRows();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [core, view, dataVersion]);
+
+  const gradeStats = useMemo(() => {
+    if (!core || view !== "stats") return [];
+    return core.repo.getGradeStudyStats(ALL_LEVELS_ARRAY);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [core, view, dataVersion]);
+
+  const recentTestSessions = useMemo(() => {
+    if (!core || view !== "stats") return [];
+    return core.repo.listRecentTestSessions(10);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [core, view, dataVersion]);
+
+  const weakCount = useMemo(() => {
+    if (!core || view !== "home") return 0;
+    return core.repo.countWeakKanji(activeTargetLevels);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [core, view, activeTargetLevels, dataVersion]);
+
+  const { targetLearnedCount, targetTotalCount } = useMemo(() => {
+    const targetSet = new Set(activeTargetLevels);
+    let learned = 0;
+    let total = 0;
+    for (const gp of allGradeProgress) {
+      if (targetSet.has(gp.grade)) {
+        learned += gp.learned;
+        total += gp.total;
+      }
+    }
+    return { targetLearnedCount: learned, targetTotalCount: total };
+  }, [allGradeProgress, activeTargetLevels]);
+
   if (error) {
     return (
       <main style={{ padding: "24px", color: "var(--color-danger)" }}>
@@ -248,17 +351,21 @@ export default function App() {
       </main>
     );
   }
-  if (!core || !settings) {
+  if (!core || !settings || !summary || !continuity) {
     return (
-      <BootScreen
-        ready={false}
-        message={bootMessage}
-        onDone={handleBootDone}
-      />
+      <>
+        {null}
+        {null}
+        {bootScreenVisible && (
+          <BootScreen
+            ready={false}
+            message={bootMessage}
+            onDone={handleBootDone}
+          />
+        )}
+      </>
     );
   }
-
-  const activeTargetLevels = settings.targetGrades;
 
   const vocabOpts = { excludeRareVocab: settings.excludeRareVocab };
   const newProblemOpts = {
@@ -402,7 +509,15 @@ export default function App() {
     return true;
   };
 
+  const refreshSnapshotIfStale = () => {
+    const now = getNowMs();
+    if (now - snapshotAt > SNAPSHOT_STALE_MS) {
+      setSnapshotAt(now);
+    }
+  };
+
   const handleReturnHome = () => {
+    setDataVersion((v) => v + 1);
     setSnapshotAt(getNowMs());
     setView("home");
   };
@@ -410,6 +525,7 @@ export default function App() {
   const handleExitStudy = () => {
     if (transition?.direction === "reverse") return;
     const commit = () => {
+      setDataVersion((v) => v + 1);
       setSnapshotAt(getNowMs());
       setView("home");
     };
@@ -428,41 +544,42 @@ export default function App() {
 
   const handleSessionComplete = (summary: SessionSummary) => {
     setLastSummary(summary);
+    setDataVersion((v) => v + 1);
     setSnapshotAt(Date.now());
     setView("result");
   };
 
   const handleSelectTab = (tab: NavTab) => {
     setInspectedKanji(null);
-    setSnapshotAt(Date.now());
+    refreshSnapshotIfStale();
     setView(tab);
   };
 
   const handleInspectKanji = (char: string, level: number) => {
     setRememberedKanjiLevel(level);
     setInspectedKanji({ char, level });
-    setSnapshotAt(Date.now());
+    refreshSnapshotIfStale();
     setView("kanji");
   };
 
   const handleOpenGrade = (level: number) => {
     setRememberedKanjiLevel(level);
     setInspectedKanji({ char: null, level });
-    setSnapshotAt(Date.now());
+    refreshSnapshotIfStale();
     setView("kanji");
   };
 
   const handleUpdateSettings = async (next: AppSettings) => {
     core.repo.saveSettings(next);
-    await saveDbBytes(core.db);
     setSettings(next);
-    setSnapshotAt(Date.now());
+    scheduleSaveDb(core.db);
   };
 
   const handleImportBackup = async (payload: BackupPayload) => {
     const res = core.repo.importBackup(payload);
     await saveDbBytes(core.db);
     setSettings(core.repo.loadSettings());
+    setDataVersion((v) => v + 1);
     setSnapshotAt(Date.now());
     return res;
   };
@@ -470,24 +587,14 @@ export default function App() {
   const handleResetHistory = async () => {
     core.repo.resetLearningHistory();
     await saveDbBytes(core.db);
+    setDataVersion((v) => v + 1);
     setSnapshotAt(Date.now());
   };
 
-  const summary = core.repo.getDashboardSummary(snapshotAt, activeTargetLevels);
-  const stampLogs = core.repo.listStampLogs(
-    snapshotAt - STAMP_LOOKBACK_DAYS * 86_400_000
-  );
-  const continuity = buildContinuitySummary(
-    stampLogs,
-    snapshotAt,
-    settings.dailyGoal
-  );
-  const allGradeProgress = core.repo.getGradeProgress([...ALL_LEVELS]);
-
-  let content: ReactNode;
+  let pageContent: ReactNode;
 
   if (view === "study" && activeSession) {
-    content = (
+    pageContent = (
       <StudyPage
         key={activeSession.id}
         db={core.db}
@@ -504,7 +611,7 @@ export default function App() {
       />
     );
   } else if (view === "result" && lastSummary) {
-    content = (
+    pageContent = (
       <ResultPage
         summary={lastSummary}
         continuity={continuity}
@@ -522,8 +629,7 @@ export default function App() {
       />
     );
   } else if (view === "retention") {
-    const retentionRows = core.repo.listRetentionRows();
-    content = (
+    pageContent = (
       <RetentionPage
         now={snapshotAt}
         rows={retentionRows}
@@ -544,7 +650,7 @@ export default function App() {
     const kanjiKey = inspectedKanji
       ? `inspect-${inspectedKanji.level}-${inspectedKanji.char ?? "all"}`
       : "browse";
-    content = (
+    pageContent = (
       <KanjiIndexPage
         key={kanjiKey}
         now={snapshotAt}
@@ -565,9 +671,7 @@ export default function App() {
       />
     );
   } else if (view === "stats") {
-    const gradeStats = core.repo.getGradeStudyStats([...ALL_LEVELS]);
-    const recentTestSessions = core.repo.listRecentTestSessions(10);
-    content = (
+    pageContent = (
       <StatsPage
         now={snapshotAt}
         dueCount={summary.dueCardsCount}
@@ -579,7 +683,7 @@ export default function App() {
       />
     );
   } else if (view === "settings") {
-    content = (
+    pageContent = (
       <SettingsPage
         now={snapshotAt}
         settings={settings}
@@ -595,17 +699,8 @@ export default function App() {
     );
   } else {
     const drillPlan = homeDailyPlan;
-    const weakCount = core.repo.countWeakKanji(activeTargetLevels);
-    const targetGradeRows = allGradeProgress.filter((gp) =>
-      activeTargetLevels.includes(gp.grade)
-    );
-    const targetLearnedCount = targetGradeRows.reduce(
-      (sum, gp) => sum + gp.learned,
-      0
-    );
-    const targetTotalCount = targetGradeRows.reduce((sum, gp) => sum + gp.total, 0);
 
-    content = (
+    pageContent = (
       <HomePage
         now={snapshotAt}
         summary={summary}
@@ -617,6 +712,7 @@ export default function App() {
         weakCount={weakCount}
         drillLoad={drillLoad}
         drillPlan={drillPlan}
+        loadStampLogs={loadStampLogs}
         onChangeLoad={setDrillLoad}
         onSelectTab={handleSelectTab}
         onStartDailyDrill={() =>
@@ -637,7 +733,7 @@ export default function App() {
 
   return (
     <>
-      {content}
+      {pageContent}
       {transition && (
         <StudyTransitionOverlay
           key={transition.id}

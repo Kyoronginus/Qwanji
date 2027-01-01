@@ -38,13 +38,49 @@
 
 .titleRow {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 12px;
+}
+
+.monthNav {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.navButton {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  border: none;
+  background: transparent;
+  color: var(--color-text-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.navButton:hover:not(:disabled) {
+  background-color: var(--color-accent-soft);
+  color: var(--color-text);
+}
+
+.navButton:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+
+.chevronPrev {
+  transform: rotate(180deg);
 }
 
 .title {
   margin: 0;
+  min-width: 108px;
+  text-align: center;
   font-family: var(--font-round);
+  font-variant-numeric: tabular-nums;
   font-size: 19px;
   font-weight: 700;
   color: var(--color-text);

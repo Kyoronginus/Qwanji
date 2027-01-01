@@ -131,11 +131,9 @@ export function KanjiIndexPage({
 
   const [cacheState, setCacheState] = useState<{
     loadCatalog: (levels: number[]) => KanjiCatalogItem[];
-    now: number;
     entries: Partial<Record<string, KanjiCatalogItem[]>>;
   }>(() => ({
     loadCatalog,
-    now,
     entries: {
       [cacheKeyFor(defaultLevel)]: loadCatalog(levelsForSelection(defaultLevel)),
     },
@@ -159,8 +157,7 @@ export function KanjiIndexPage({
     setSelectedChar(char);
   }, []);
 
-  const isCacheValid =
-    cacheState.loadCatalog === loadCatalog && cacheState.now === now;
+  const isCacheValid = cacheState.loadCatalog === loadCatalog;
 
   const handleSelectLevel = useCallback(
     (nextLevel: SelectedLevel) => {
@@ -175,11 +172,10 @@ export function KanjiIndexPage({
       }
       const loaded = loadCatalog(levelsForSelection(nextLevel));
       setCacheState((prev) => {
-        const sameKey = prev.loadCatalog === loadCatalog && prev.now === now;
+        const sameKey = prev.loadCatalog === loadCatalog;
         const base = sameKey ? prev.entries : {};
         return {
           loadCatalog,
-          now,
           entries: {
             ...base,
             [key]: loaded,
@@ -187,7 +183,7 @@ export function KanjiIndexPage({
         };
       });
     },
-    [isCacheValid, cacheState.entries, loadCatalog, now, resetScroll, onChangeLevel]
+    [isCacheValid, cacheState.entries, loadCatalog, resetScroll, onChangeLevel]
   );
 
   useEffect(() => {
@@ -340,20 +336,33 @@ export function KanjiIndexPage({
     el.scrollTop = Math.max(0, Math.floor(idx / cols) * ROW_HEIGHT - ROW_HEIGHT);
   }, [initialChar, cols, filtered]);
 
-  const totalAllKanji = allGradeProgress.reduce((sum, gp) => sum + gp.total, 0);
-  const totalAllLearned = allGradeProgress.reduce((sum, gp) => sum + gp.learned, 0);
+  const { totalAllKanji, totalAllLearned, elementaryRows, secondaryRows } =
+    useMemo(() => {
+      let total = 0;
+      let learned = 0;
+      const elementary: GradeProgress[] = [];
+      const secondary: GradeProgress[] = [];
+      for (const gp of allGradeProgress) {
+        total += gp.total;
+        learned += gp.learned;
+        if (getLevelSectionGroup(gp.grade) === "elementary") {
+          elementary.push(gp);
+        } else {
+          secondary.push(gp);
+        }
+      }
+      return {
+        totalAllKanji: total,
+        totalAllLearned: learned,
+        elementaryRows: elementary,
+        secondaryRows: secondary,
+      };
+    }, [allGradeProgress]);
 
   const selectedLabel =
     selectedLevel === "all" ? "すべて" : formatLevelLabel(selectedLevel);
   const selectedTotal =
     selectedLevel === "all" ? totalAllKanji : catalog.length;
-
-  const elementaryRows = allGradeProgress.filter(
-    (gp) => getLevelSectionGroup(gp.grade) === "elementary"
-  );
-  const secondaryRows = allGradeProgress.filter(
-    (gp) => getLevelSectionGroup(gp.grade) === "secondary"
-  );
 
   const detailDue =
     detail?.card == null

@@ -5,6 +5,8 @@
   overflow: hidden;
   pointer-events: all;
   user-select: none;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
 }
 
 .overlayRevealed {
@@ -24,6 +26,8 @@
   display: flex;
   transform: translate3d(100vw, 0, 0);
   will-change: transform;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
 }
 
 .waveEdge {
@@ -78,25 +82,25 @@
   animation: tuftFlutter 180ms ease-in-out infinite alternate;
 }
 
-/* 2nd+ start of the day: 案D (340ms) */
+/* 2nd+ start of the day: 案D (400ms with full-cover plateau) */
 .waveSage {
   z-index: 1;
-  animation: sweepFastSage 340ms cubic-bezier(0.65, 0, 0.35, 1) forwards;
+  animation: sweepFastSage 400ms cubic-bezier(0.65, 0, 0.35, 1) forwards;
 }
 
 .waveMainFast {
   z-index: 2;
-  animation: sweepFastMain 340ms cubic-bezier(0.65, 0, 0.35, 1) forwards;
+  animation: sweepFastMain 400ms cubic-bezier(0.65, 0, 0.35, 1) forwards;
 }
 
 @keyframes sweepFly {
   0% {
     transform: translate3d(100vw, 0, 0);
   }
-  44% {
+  42% {
     transform: translate3d(-20vw, 0, 0);
   }
-  56% {
+  58% {
     transform: translate3d(-20vw, 0, 0);
   }
   100% {
@@ -112,11 +116,11 @@
   12% {
     opacity: 1;
   }
-  44% {
+  42% {
     transform: translate3d(42vw, calc(-50% - 16px), 0) rotate(-2deg) scale(1.04);
     opacity: 1;
   }
-  56% {
+  58% {
     transform: translate3d(34vw, calc(-50% - 14px), 0) rotate(-2deg) scale(1.04);
     opacity: 1;
   }
@@ -151,7 +155,10 @@
   0% {
     transform: translate3d(100vw, 0, 0);
   }
-  45% {
+  38% {
+    transform: translate3d(-20vw, 0, 0);
+  }
+  62% {
     transform: translate3d(-20vw, 0, 0);
   }
   100% {
@@ -166,7 +173,10 @@
   6% {
     transform: translate3d(100vw, 0, 0);
   }
-  48% {
+  40% {
+    transform: translate3d(-20vw, 0, 0);
+  }
+  62% {
     transform: translate3d(-20vw, 0, 0);
   }
   100% {

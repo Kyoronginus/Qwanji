@@ -17,7 +17,7 @@ import type { NavTab } from "../components/Sidebar";
 import { StampBookModal } from "../components/StampBookModal";
 import { formatLevelsSummary } from "../core/scope";
 import type { DailyDrillPlan } from "../core/session";
-import type { ContinuitySummary } from "../core/stamps";
+import type { ContinuitySummary, StampLogEntry } from "../core/stamps";
 import type { DrillLoad, GradeProgress } from "../core/types";
 import type { DashboardSummary } from "../platform/repository";
 import styles from "./HomePage.module.css";
@@ -40,6 +40,7 @@ interface HomePageProps {
   onStartNewDrill: (grades: number[], count: DrillLoad) => void;
   onStartRandomDrill: (grades: number[], count: DrillLoad) => void;
   onOpenFilterSettings: () => void;
+  loadStampLogs?: (sinceMs: number) => StampLogEntry[];
 }
 
 const LOAD_OPTIONS: DrillLoad[] = [5, 10, 20];
@@ -62,6 +63,7 @@ export function HomePage({
   onStartNewDrill,
   onStartRandomDrill,
   onOpenFilterSettings,
+  loadStampLogs,
 }: HomePageProps) {
   const [stampModalOpen, setStampModalOpen] = useState(false);
   const [setupModalMode, setSetupModalMode] = useState<DrillSetupMode | null>(null);
@@ -362,6 +364,7 @@ export function HomePage({
         <StampBookModal
           summary={continuity}
           now={now}
+          loadStampLogs={loadStampLogs}
           onClose={() => setStampModalOpen(false)}
         />
       )}

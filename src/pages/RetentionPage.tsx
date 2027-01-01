@@ -32,6 +32,16 @@ const STAGE_META: Array<{ key: RetentionStage; label: string }> = [
   { key: "mastered", label: "定着済み" },
 ];
 
+interface RetentionDisplayRow {
+  row: RetentionRow;
+  isDue: boolean;
+  level: number;
+  wordsText: string;
+  yomiText: string;
+  accText: string;
+  dueLabel: string;
+}
+
 export function RetentionPage({
   now,
   rows,
@@ -48,7 +58,7 @@ export function RetentionPage({
     const targetLevelSet = new Set(targetLevels);
     const map: Record<
       RetentionStage,
-      { active: RetentionRow[]; excluded: RetentionRow[] }
+      { active: RetentionDisplayRow[]; excluded: RetentionDisplayRow[] }
     > = {
       due: { active: [], excluded: [] },
       learning: { active: [], excluded: [] },
@@ -57,10 +67,20 @@ export function RetentionPage({
     };
     for (const row of rows) {
       const stage = classifyRetentionStage(row.card, now);
+      const isDue = row.card.due <= now;
+      const item: RetentionDisplayRow = {
+        row,
+        isDue,
+        level: computeStrengthLevel(row.card, now),
+        wordsText: row.sampleWords.length > 0 ? row.sampleWords.join("・") : "—",
+        yomiText: formatReadings(row.onYomi, row.kunYomi),
+        accText: formatAccuracy(row.passedCount, row.totalReviews),
+        dueLabel: isDue ? "今すぐ" : formatRelativeDue(row.card.due, now),
+      };
       if (targetLevelSet.has(row.kankenLevel)) {
-        map[stage].active.push(row);
+        map[stage].active.push(item);
       } else {
-        map[stage].excluded.push(row);
+        map[stage].excluded.push(item);
       }
     }
     return map;
@@ -145,13 +165,7 @@ export function RetentionPage({
               </div>
             ) : (
               <>
-                {activeRows.map((row) => {
-                  const isDue = row.card.due <= now;
-                  const level = computeStrengthLevel(row.card, now);
-                  const wordsText =
-                    row.sampleWords.length > 0 ? row.sampleWords.join("・") : "—";
-                  const dueLabel = isDue ? "今すぐ" : formatRelativeDue(row.card.due, now);
-
+                {activeRows.map(({ row, isDue, level, wordsText, yomiText, accText, dueLabel }) => {
                   return (
                     <button
                       key={row.card.char}
@@ -167,9 +181,7 @@ export function RetentionPage({
 
                       <div className={styles.wordCol}>
                         <div className={styles.wordsText}>{wordsText}</div>
-                        <div className={styles.yomiText}>
-                          {formatReadings(row.onYomi, row.kunYomi)}
-                        </div>
+                        <div className={styles.yomiText}>{yomiText}</div>
                       </div>
 
                       <div className={styles.strengthBars} aria-label={`定着度 ${level}/5`}>
@@ -188,7 +200,7 @@ export function RetentionPage({
                       </div>
 
                       <div className={`${styles.accCol} ${styles.alignRight}`}>
-                        {formatAccuracy(row.passedCount, row.totalReviews)}
+                        {accText}
                       </div>
 
                       <div
@@ -215,11 +227,7 @@ export function RetentionPage({
                       <span>タップで詳細確認</span>
                     </div>
 
-                    {excludedRows.map((row) => {
-                      const level = computeStrengthLevel(row.card, now);
-                      const wordsText =
-                        row.sampleWords.length > 0 ? row.sampleWords.join("・") : "—";
-
+                    {excludedRows.map(({ row, level, wordsText, yomiText, accText }) => {
                       return (
                         <button
                           key={row.card.char}
@@ -240,9 +248,7 @@ export function RetentionPage({
                                 {formatLevelLabel(row.kankenLevel)} ・ 範囲外
                               </span>
                             </div>
-                            <div className={styles.yomiText}>
-                              {formatReadings(row.onYomi, row.kunYomi)}
-                            </div>
+                            <div className={styles.yomiText}>{yomiText}</div>
                           </div>
 
                           <div className={styles.strengthBars} aria-label={`定着度 ${level}/5`}>
@@ -257,7 +263,7 @@ export function RetentionPage({
                           </div>
 
                           <div className={`${styles.accCol} ${styles.alignRight}`}>
-                            {formatAccuracy(row.passedCount, row.totalReviews)}
+                            {accText}
                           </div>
 
                           <div
