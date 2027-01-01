@@ -109,6 +109,11 @@
   line-height: 1.3;
 }
 
+.badgeTier1 {
+  background-color: var(--color-accent-soft);
+  color: var(--color-accent);
+}
+
 .divider {
   height: 1px;
   margin: 8px 0;

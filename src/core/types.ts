@@ -139,6 +139,7 @@ export interface SessionProblemResult {
   word: string;
   reading: string;
   definition?: string;
+  vocabTier?: VocabTier;
   chars: SessionProblemCharResult[];
   allPassed: boolean;
 }

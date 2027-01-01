@@ -271,6 +271,20 @@
   border-top-color: rgba(24, 152, 72, 0.2);
 }
 
+.footerPractice {
+  background-color: var(--color-surface-subtle);
+  border-top-color: var(--color-border);
+}
+
+.feedbackIconPractice {
+  background-color: var(--color-muted);
+}
+
+.duePillNeutral {
+  background-color: var(--color-surface-muted);
+  color: var(--color-text-secondary);
+}
+
 .footerDanger {
   background-color: var(--color-danger-soft);
   border-top-color: rgba(220, 76, 52, 0.2);
@@ -395,17 +409,16 @@
 }
 
 .guideToggleButton {
+  width: 44px;
   height: 44px;
-  padding: 0 18px;
+  padding: 0;
   border-radius: 13px;
   border: none;
   background-color: var(--color-surface);
   color: var(--color-danger-dark);
-  font-size: 13px;
-  font-weight: 600;
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  justify-content: center;
   cursor: pointer;
 }
 

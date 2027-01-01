@@ -9,6 +9,12 @@ export const VOCAB_TIER_WEIGHTS: Record<VocabTier, number> = {
   3: 1,
 };
 
+export const VOCAB_TIER_LABELS: Record<VocabTier, string> = {
+  1: "日常語",
+  2: "一般語",
+  3: "めずらしい語",
+};
+
 export interface VocabSelectionOptions {
   excludeRareVocab?: boolean;
   rng?: () => number;

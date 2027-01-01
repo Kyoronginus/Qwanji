@@ -7,6 +7,7 @@ import {
   IconCheck,
   IconClose,
   IconEye,
+  IconRetry,
   IconPen,
 } from "../components/Icons";
 import { KanjiCanvas } from "../components/KanjiCanvas";
@@ -91,6 +92,12 @@ export function StudyPage({
   const [sessionItems, setSessionItems] = useState<SessionItemResult[]>([]);
   const [sessionProblems, setSessionProblems] = useState<SessionProblemResult[]>([]);
   const [isJudging, setIsJudging] = useState(false);
+  // 「もう一度」で練習し直す場合、最初の判定結果を記録用として保持する
+  const [firstAttempt, setFirstAttempt] = useState<{
+    results: JudgeResult[];
+    overridden: Record<number, boolean>;
+  } | null>(null);
+  const [retryKey, setRetryKey] = useState(0);
 
   const problem = problems[index];
   const charCount = problem.targetKanjis.length;
@@ -130,19 +137,24 @@ export function StudyPage({
   const allPassed = finalResults
     ? finalResults.every((item) => item.finalPassed)
     : false;
+  // 「もう一度」の練習で正解した状態（記録は最初の不正解のまま）
+  const practicePassed = Boolean(firstAttempt) && allPassed;
   const failedChars = finalResults
     ? finalResults.filter((item) => !item.finalPassed).map((item) => item.res.char)
     : [];
 
+  const recordResults = firstAttempt?.results ?? results;
+  const recordOverridden = firstAttempt?.overridden ?? overriddenSet;
+
   // 判定結果・手動上書きが変わるたびに次回復習間隔をプレビュー計算（記録対象モードのみ）
   useEffect(() => {
-    if (!results || !recordSrs) return;
+    if (!recordResults || !recordSrs) return;
     let cancelled = false;
     const now = Date.now();
 
     Promise.all(
-      results.map(async (res, pos) => {
-        const overridden = Boolean(overriddenSet[pos]);
+      recordResults.map(async (res, pos) => {
+        const overridden = Boolean(recordOverridden[pos]);
         const finalPassed = res.passed || overridden;
         const prevCard = repo.getCard(res.char);
         const rating = decideRating(finalPassed, res.score, overridden, {
@@ -164,8 +176,8 @@ export function StudyPage({
       cancelled = true;
     };
   }, [
-    results,
-    overriddenSet,
+    recordResults,
+    recordOverridden,
     recordSrs,
     repo,
     settings.fastTrackKnown,
@@ -210,14 +222,14 @@ export function StudyPage({
   };
 
   const handleSaveAndNext = async () => {
-    if (!results) return;
+    if (!recordResults) return;
     const now = Date.now();
     const addedItems: SessionItemResult[] = [];
     const charResults: SessionProblemCharResult[] = [];
 
-    for (let pos = 0; pos < results.length; pos++) {
-      const res = results[pos];
-      const overridden = Boolean(overriddenSet[pos]);
+    for (let pos = 0; pos < recordResults.length; pos++) {
+      const res = recordResults[pos];
+      const overridden = Boolean(recordOverridden[pos]);
       const finalPassed = res.passed || overridden;
 
       if (recordSrs) {
@@ -284,6 +296,7 @@ export function StudyPage({
       word: problem.word,
       reading: problem.reading,
       definition: problem.definition,
+      vocabTier: problem.vocabTier,
       chars: charResults,
       allPassed: charResults.every((ch) => ch.passed),
     };
@@ -322,6 +335,20 @@ export function StudyPage({
     setResults(null);
     setOverriddenSet({});
     setDuePreviews([]);
+    setFirstAttempt(null);
+  };
+
+  // 不正解扱いのまま、ひらがな出題に戻ってその場で練習し直す
+  const handleRetry = () => {
+    if (!results) return;
+    vibrateLight();
+    setFirstAttempt((prev) => prev ?? { results, overridden: overriddenSet });
+    setResults(null);
+    setOverriddenSet({});
+    setStrokesMap({});
+    setInkMap({});
+    setHintAnchor(null);
+    setRetryKey((k) => k + 1);
   };
 
   const mascotMood: FudemaruMood = !results
@@ -425,7 +452,7 @@ export function StudyPage({
                     }}
                   >
                     {problem.targetKanjis.map((ch, pos) => {
-                      const ok = finalResults?.[pos]?.finalPassed ?? false;
+                      const ok = !practicePassed && (finalResults?.[pos]?.finalPassed ?? false);
                       return (
                         <span
                           key={`${problem.id}-rev-${pos}`}
@@ -439,7 +466,7 @@ export function StudyPage({
                 ) : (
                   <span className={styles.revealedTarget}>
                     {problem.targetKanjis.map((ch, pos) => {
-                      const ok = finalResults?.[pos]?.finalPassed ?? false;
+                      const ok = !practicePassed && (finalResults?.[pos]?.finalPassed ?? false);
                       return (
                         <span
                           key={`${problem.id}-rev-${pos}`}
@@ -461,6 +488,7 @@ export function StudyPage({
                   word={results ? problem.word : undefined}
                   reading={problem.reading}
                   definition={problem.definition}
+                  tier={problem.vocabTier}
                   onClose={() => setHintAnchor(null)}
                 />
               )}
@@ -474,7 +502,7 @@ export function StudyPage({
           >
             {problem.targetKanjis.map((char, pos) => {
               const item = finalResults?.[pos];
-              const canvasStatus = !item
+              const canvasStatus = !item || practicePassed
                 ? "idle"
                 : item.finalPassed
                   ? "correct"
@@ -482,7 +510,7 @@ export function StudyPage({
               const strokeCountMeta = refDict[char]?.strokes.length;
 
               return (
-                <div key={`${problem.id}-${pos}`} className={styles.canvasSlot}>
+                <div key={`${problem.id}-${pos}-${retryKey}`} className={styles.canvasSlot}>
                   <KanjiCanvas
                     size={canvasSize}
                     penOnly={penOnly}
@@ -500,7 +528,9 @@ export function StudyPage({
                     {item ? (
                       item.finalPassed ? (
                         <div className={styles.feedbackInline}>
-                          <span className={styles.duePill}>
+                          <span
+                            className={`${styles.duePill} ${practicePassed ? styles.duePillNeutral : ""}`}
+                          >
                             {recordSrs
                               ? `次回 ${duePreviews[pos] ?? "計算中"}${item.overridden ? "（手動）" : ""}`
                               : `正解${item.overridden ? "（手動）" : ""}`}
@@ -521,13 +551,15 @@ export function StudyPage({
                             正答：{char}
                             {strokeCountMeta ? `（${strokeCountMeta}画）` : ""}
                           </span>
-                          <button
-                            type="button"
-                            className={styles.overrideLink}
-                            onClick={() => toggleOverride(pos)}
-                          >
-                            正解扱いにする
-                          </button>
+                          {!firstAttempt && (
+                            <button
+                              type="button"
+                              className={styles.overrideLink}
+                              onClick={() => toggleOverride(pos)}
+                            >
+                              正解扱いにする
+                            </button>
+                          )}
                         </div>
                       )
                     ) : (
@@ -567,16 +599,26 @@ export function StudyPage({
           </button>
         </footer>
       ) : allPassed ? (
-        <footer className={`${styles.footerBar} ${styles.footerSuccess}`}>
+        <footer
+          className={`${styles.footerBar} ${practicePassed ? styles.footerPractice : styles.footerSuccess}`}
+        >
           <div className={styles.feedbackTitleGroup}>
-            <span className={styles.feedbackIconPass}>
+            <span
+              className={`${styles.feedbackIconPass} ${practicePassed ? styles.feedbackIconPractice : ""}`}
+            >
               <IconCheck size={20} />
             </span>
             <div>
               <div className={styles.feedbackTitlePass}>
-                {charCount > 1 ? `${charCount}文字とも正解` : "正解"}
+                {practicePassed
+                  ? "練習で正解"
+                  : charCount > 1
+                    ? `${charCount}文字とも正解`
+                    : "正解"}
               </div>
-              <div className={styles.feedbackSubPass}>「{problem.word}」</div>
+              {!practicePassed && (
+                <div className={styles.feedbackSubPass}>「{problem.word}」</div>
+              )}
             </div>
           </div>
 
@@ -599,7 +641,7 @@ export function StudyPage({
             </span>
             <div>
               <div className={styles.feedbackTitleFail}>
-                「{failedChars.join("・")}」を確認
+                「{failedChars.join("・")}」が不正解
               </div>
               <div className={styles.feedbackSubFail}>
                 キャンバスを消して練習できます
@@ -610,11 +652,22 @@ export function StudyPage({
           <div className={styles.footerActions}>
             <button
               type="button"
+              aria-label="薄いお手本"
+              title="薄いお手本"
               className={`${styles.guideToggleButton} ${showGuide ? styles.guideToggleActive : ""}`}
               onClick={() => setShowGuide((v) => !v)}
             >
-              <IconEye size={15} />
-              <span>薄いお手本</span>
+              <IconEye size={18} />
+            </button>
+
+            <button
+              type="button"
+              className={styles.guideToggleButton}
+              aria-label="もう一度"
+              title="もう一度"
+              onClick={handleRetry}
+            >
+              <IconRetry size={18} />
             </button>
 
             <button

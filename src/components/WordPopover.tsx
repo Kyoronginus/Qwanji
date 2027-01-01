@@ -1,6 +1,8 @@
 import { useEffect, useLayoutEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import styles from "./WordPopover.module.css";
+import type { VocabTier } from "../core/types";
+import { VOCAB_TIER_LABELS } from "../core/vocab";
 import { computeWordPopoverPosition } from "./wordPopoverPosition";
 
 export interface WordPopoverProps {
@@ -8,6 +10,7 @@ export interface WordPopoverProps {
   word?: string;
   reading: string;
   definition: string;
+  tier?: VocabTier;
   onClose: () => void;
   id?: string;
 }
@@ -21,6 +24,7 @@ function WordPopoverPortal({
   word,
   reading,
   definition,
+  tier,
   onClose,
   id,
 }: WordPopoverPortalProps) {
@@ -118,7 +122,11 @@ function WordPopoverPortal({
               <span className={styles.readingOnly}>{reading}</span>
             )}
           </div>
-          <span className={styles.badge}>意味</span>
+          {tier && (
+            <span className={`${styles.badge} ${styles[`badgeTier${tier}`]}`}>
+              {VOCAB_TIER_LABELS[tier]}
+            </span>
+          )}
         </div>
         <div className={styles.divider} />
         <p className={styles.definition}>{definition}</p>
@@ -150,6 +158,7 @@ export function WordPopover({
   word,
   reading,
   definition,
+  tier,
   onClose,
   id,
 }: WordPopoverProps) {
@@ -160,6 +169,7 @@ export function WordPopover({
       word={word}
       reading={reading}
       definition={definition}
+      tier={tier}
       onClose={onClose}
       id={id}
     />

@@ -203,7 +203,7 @@ export function ResultPage({
                           : styles.wordStatusFail
                       }
                     >
-                      {problem.allPassed ? "正解" : "要確認"}
+                      {problem.allPassed ? "正解" : "不正解"}
                     </span>
                   </div>
 
@@ -286,6 +286,7 @@ export function ResultPage({
           word={summary.problemResults[activePopover.index].word}
           reading={summary.problemResults[activePopover.index].reading}
           definition={summary.problemResults[activePopover.index].definition!}
+          tier={summary.problemResults[activePopover.index].vocabTier}
           onClose={() => setActivePopover(null)}
         />
       )}
